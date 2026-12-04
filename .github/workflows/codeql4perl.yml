@@ -18,6 +18,9 @@ concurrency:
 
 permissions:
   contents: read
+  # Needed by upload-sarif below, so the results become code scanning alerts
+  # instead of only a file in the run's artifacts.
+  security-events: write
 
 jobs:
   scan:
@@ -43,12 +46,15 @@ jobs:
       - name: Install CodeQL4Perl
         run: cpanm -iqn --installdeps --notest ./codeql4perl
 
-      # The test suite is left out because its fixtures read paths from %ENV on
-      # purpose.  Drop the --exclude to scan t/ as well.
+      # t/ is scanned as well, so the two perl/path-traversal flows in
+      # t/edge_cases.t (%ENV reaching mkdir() and rmdir()) show up as code
+      # scanning alerts.  They are deliberate test fixtures, not bugs, so
+      # expect those two alerts as permanent noise; add back
+      # --exclude '/t/' to stop reporting them.
       - name: Build database
         run: |
           perl codeql4perl/bin/codeql4perl database create perl-db \
-            --source-root source --exclude '/t/' --quiet
+            --source-root source --quiet
 
       # Add --fail-on-findings to either analyze command to make findings
       # fail the job instead of only reporting them.
@@ -73,9 +79,20 @@ jobs:
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload SARIF
+      # This is what puts the findings on GitHub itself: the run gets a
+      # "Code scanning results" tile and the alerts appear under
+      # Security > Code scanning (and as annotations on pull requests).
+      - name: Upload SARIF to code scanning
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: codeql4perl.sarif
+          category: codeql4perl
+
+      # The raw SARIF is kept as an artifact for tools that want the file.
+      - name: Upload SARIF artifact
+        if: always()
+        uses: actions/upload-artifact@v7
         with:
           name: codeql4perl-sarif
           path: codeql4perl.sarif
