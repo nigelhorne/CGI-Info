@@ -3,6 +3,12 @@ Revision history for CGI-Info
 1.18
 	[ Bug Fixes ]
 	- PATCH now gives 405 not 501
+	- Fix t/allow.t with Log::Abstraction 0.42, which traps exceptions thrown
+	  by a CODE logger.  The test relied on a logger that died on warn to
+	  detect a disallowed parameter; it now checks messages() instead.
+	  Callers using the same technique should note that, with
+	  Log::Abstraction 0.42 or later, a dying logger no longer aborts the
+	  request: the disallowed parameter is still dropped and logged.
 
 1.17	Wed Nov 11 11:26:40 AM EST 2026
 	[ Bug Fixes ]
