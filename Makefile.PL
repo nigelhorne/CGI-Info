@@ -76,9 +76,9 @@ WriteMakefile(
 		'IO::Interactive' => 0,
 		'JSON::PP' => 4.02,	# Fix http://www.cpantesters.org/cpan/report/78a1401c-42de-11e9-bf31-80c71e9d5857
 		'LWP::UserAgent' => 0,
+		'Package::Stash' => 0,
 		'POSIX' => 0,
 		'Test::Carp' => 0,
-		'Test::CleanNamespaces' => 0,
 		'Test::Compile' => 0,
 		'Test::DescribeMe' => 0,
 		'Test::Log::Abstraction' => 0,
@@ -95,6 +95,7 @@ WriteMakefile(
 		'warnings' => 0,
 		'IPC::Run3' => 0,
 		'IPC::System::Simple' => 0,
+		'Sub::Identify' => 0,
 		'Taint::Runtime' => 0,
 		'Test::Returns' => 0,
 		'Tie::Filehandle::Preempt::Stdin' => 0,

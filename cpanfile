@@ -48,9 +48,10 @@ on 'test' => sub {
 	requires 'JSON::PP', '4.02';   # Fix http://www.cpantesters.org/cpan/report/78a1401c-42de-11e9-bf31-80c71e9d5857
 	requires 'LWP::UserAgent';
 	requires 'POSIX';
+	requires 'Package::Stash';
+	requires 'Sub::Identify';
 	requires 'Taint::Runtime';
 	requires 'Test::Carp';
-	requires 'Test::CleanNamespaces';
 	requires 'Test::Compile';
 	requires 'Test::DescribeMe';
 	requires 'Test::Log::Abstraction';

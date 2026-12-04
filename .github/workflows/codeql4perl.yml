@@ -1,0 +1,82 @@
+---
+# Taint analysis with CodeQL4Perl, a CodeQL-style dataflow scanner for Perl.
+# https://github.com/nigelhorne/CodeQL4Perl
+name: CodeQL4Perl
+
+on:
+  push:
+    branches:
+      - "*"
+    tags-ignore:
+      - "*"
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    name: Taint analysis
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v7
+        with:
+          path: source
+
+      - name: Checkout CodeQL4Perl
+        uses: actions/checkout@v7
+        with:
+          repository: nigelhorne/CodeQL4Perl
+          path: codeql4perl
+
+      - name: Setup Perl
+        uses: shogo82148/actions-setup-perl@v1
+        with:
+          perl-version: "5.40"
+
+      - name: Install CodeQL4Perl
+        run: cpanm -iqn --installdeps --notest ./codeql4perl
+
+      # The test suite is left out because its fixtures read paths from %ENV on
+      # purpose.  Drop the --exclude to scan t/ as well.
+      - name: Build database
+        run: |
+          perl codeql4perl/bin/codeql4perl database create perl-db \
+            --source-root source --exclude '/t/' --quiet
+
+      # Add --fail-on-findings to either analyze command to make findings
+      # fail the job instead of only reporting them.
+      - name: Analyze
+        run: |
+          perl codeql4perl/bin/codeql4perl database analyze perl-db \
+            --format sarif -o codeql4perl.sarif
+          perl codeql4perl/bin/codeql4perl database analyze perl-db \
+            --format text | tee codeql4perl.txt
+
+      - name: Summarise findings
+        if: always()
+        run: |
+          {
+            echo '## CodeQL4Perl'
+            if [ -s codeql4perl.txt ]; then
+              echo '```'
+              cat codeql4perl.txt
+              echo '```'
+            else
+              echo 'No findings.'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload SARIF
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: codeql4perl-sarif
+          path: codeql4perl.sarif
+          if-no-files-found: warn
