@@ -1,0 +1,531 @@
+{
+   "$schema" : "https://json.schemastore.org/sarif-2.1.0.json",
+   "runs" : [
+      {
+         "columnKind" : "unicodeCodePoints",
+         "invocations" : [
+            {
+               "executionSuccessful" : true,
+               "toolExecutionNotifications" : []
+            }
+         ],
+         "results" : [
+            {
+               "codeFlows" : [
+                  {
+                     "threadFlows" : [
+                        {
+                           "locations" : [
+                              {
+                                 "executionOrder" : 1,
+                                 "importance" : "essential",
+                                 "location" : {
+                                    "message" : {
+                                       "text" : "environment variable %ENV"
+                                    },
+                                    "physicalLocation" : {
+                                       "artifactLocation" : {
+                                          "uri" : "t/edge_cases.t"
+                                       },
+                                       "region" : {
+                                          "endColumn" : 13,
+                                          "endLine" : 30,
+                                          "startColumn" : 9,
+                                          "startLine" : 30
+                                       }
+                                    }
+                                 },
+                                 "nestingLevel" : 0
+                              },
+                              {
+                                 "executionOrder" : 2,
+                                 "importance" : "important",
+                                 "location" : {
+                                    "message" : {
+                                       "text" : "passed as argument 1 to catdir()"
+                                    },
+                                    "physicalLocation" : {
+                                       "artifactLocation" : {
+                                          "uri" : "t/edge_cases.t"
+                                       },
+                                       "region" : {
+                                          "endColumn" : 35,
+                                          "endLine" : 1849,
+                                          "startColumn" : 31,
+                                          "startLine" : 1849
+                                       }
+                                    }
+                                 },
+                                 "nestingLevel" : 0
+                              },
+                              {
+                                 "executionOrder" : 3,
+                                 "importance" : "important",
+                                 "location" : {
+                                    "message" : {
+                                       "text" : "catdir() passes the value through"
+                                    },
+                                    "physicalLocation" : {
+                                       "artifactLocation" : {
+                                          "uri" : "t/edge_cases.t"
+                                       },
+                                       "region" : {
+                                          "endColumn" : 30,
+                                          "endLine" : 1849,
+                                          "startColumn" : 24,
+                                          "startLine" : 1849
+                                       }
+                                    }
+                                 },
+                                 "nestingLevel" : 0
+                              },
+                              {
+                                 "executionOrder" : 4,
+                                 "importance" : "essential",
+                                 "location" : {
+                                    "message" : {
+                                       "text" : "mkdir() is a PathTraversal sink"
+                                    },
+                                    "physicalLocation" : {
+                                       "artifactLocation" : {
+                                          "uri" : "t/edge_cases.t"
+                                       },
+                                       "region" : {
+                                          "endColumn" : 12,
+                                          "endLine" : 1850,
+                                          "startColumn" : 8,
+                                          "startLine" : 1850
+                                       }
+                                    }
+                                 },
+                                 "nestingLevel" : 0
+                              }
+                           ]
+                        }
+                     ]
+                  }
+               ],
+               "level" : "error",
+               "locations" : [
+                  {
+                     "physicalLocation" : {
+                        "artifactLocation" : {
+                           "uri" : "t/edge_cases.t"
+                        },
+                        "region" : {
+                           "endColumn" : 7,
+                           "endLine" : 1850,
+                           "startColumn" : 2,
+                           "startLine" : 1850
+                        }
+                     }
+                  }
+               ],
+               "message" : {
+                  "text" : "Path traversal: user input '%ENV' controls the file path used by mkdir()"
+               },
+               "partialFingerprints" : {
+                  "codeql4perl/v1" : "30b6df8824d6eeca2e8b512a70f4e618",
+                  "primaryLocationLineHash" : "30b6df8824d6eeca2e8b512a70f4e618:1"
+               },
+               "ruleId" : "perl/path-traversal",
+               "ruleIndex" : 5
+            },
+            {
+               "codeFlows" : [
+                  {
+                     "threadFlows" : [
+                        {
+                           "locations" : [
+                              {
+                                 "executionOrder" : 1,
+                                 "importance" : "essential",
+                                 "location" : {
+                                    "message" : {
+                                       "text" : "environment variable %ENV"
+                                    },
+                                    "physicalLocation" : {
+                                       "artifactLocation" : {
+                                          "uri" : "t/edge_cases.t"
+                                       },
+                                       "region" : {
+                                          "endColumn" : 13,
+                                          "endLine" : 30,
+                                          "startColumn" : 9,
+                                          "startLine" : 30
+                                       }
+                                    }
+                                 },
+                                 "nestingLevel" : 0
+                              },
+                              {
+                                 "executionOrder" : 2,
+                                 "importance" : "important",
+                                 "location" : {
+                                    "message" : {
+                                       "text" : "passed as argument 1 to catdir()"
+                                    },
+                                    "physicalLocation" : {
+                                       "artifactLocation" : {
+                                          "uri" : "t/edge_cases.t"
+                                       },
+                                       "region" : {
+                                          "endColumn" : 35,
+                                          "endLine" : 1849,
+                                          "startColumn" : 31,
+                                          "startLine" : 1849
+                                       }
+                                    }
+                                 },
+                                 "nestingLevel" : 0
+                              },
+                              {
+                                 "executionOrder" : 3,
+                                 "importance" : "important",
+                                 "location" : {
+                                    "message" : {
+                                       "text" : "catdir() passes the value through"
+                                    },
+                                    "physicalLocation" : {
+                                       "artifactLocation" : {
+                                          "uri" : "t/edge_cases.t"
+                                       },
+                                       "region" : {
+                                          "endColumn" : 30,
+                                          "endLine" : 1849,
+                                          "startColumn" : 24,
+                                          "startLine" : 1849
+                                       }
+                                    }
+                                 },
+                                 "nestingLevel" : 0
+                              },
+                              {
+                                 "executionOrder" : 4,
+                                 "importance" : "essential",
+                                 "location" : {
+                                    "message" : {
+                                       "text" : "rmdir() is a PathTraversal sink"
+                                    },
+                                    "physicalLocation" : {
+                                       "artifactLocation" : {
+                                          "uri" : "t/edge_cases.t"
+                                       },
+                                       "region" : {
+                                          "endColumn" : 12,
+                                          "endLine" : 1900,
+                                          "startColumn" : 8,
+                                          "startLine" : 1900
+                                       }
+                                    }
+                                 },
+                                 "nestingLevel" : 0
+                              }
+                           ]
+                        }
+                     ]
+                  }
+               ],
+               "level" : "error",
+               "locations" : [
+                  {
+                     "physicalLocation" : {
+                        "artifactLocation" : {
+                           "uri" : "t/edge_cases.t"
+                        },
+                        "region" : {
+                           "endColumn" : 7,
+                           "endLine" : 1900,
+                           "startColumn" : 2,
+                           "startLine" : 1900
+                        }
+                     }
+                  }
+               ],
+               "message" : {
+                  "text" : "Path traversal: user input '%ENV' controls the file path used by rmdir()"
+               },
+               "partialFingerprints" : {
+                  "codeql4perl/v1" : "bda1a78df25b3e3ce3bc8a254f44e4db",
+                  "primaryLocationLineHash" : "bda1a78df25b3e3ce3bc8a254f44e4db:1"
+               },
+               "ruleId" : "perl/path-traversal",
+               "ruleIndex" : 5
+            }
+         ],
+         "tool" : {
+            "driver" : {
+               "informationUri" : "https://codeql.github.com/",
+               "name" : "CodeQL4Perl",
+               "rules" : [
+                  {
+                     "defaultConfiguration" : {
+                        "level" : "error"
+                     },
+                     "fullDescription" : {
+                        "text" : "Untrusted input is evaluated as Perl code (string eval, do or"
+                     },
+                     "help" : {
+                        "markdown" : "**Code injection**\n\nUntrusted input is evaluated as Perl code (string eval, do or\n",
+                        "text" : "Code injection\n\nUntrusted input is evaluated as Perl code (string eval, do or\n"
+                     },
+                     "id" : "perl/code-injection",
+                     "name" : "Code injection",
+                     "properties" : {
+                        "precision" : "high",
+                        "security-severity" : "8.0",
+                        "tags" : [
+                           "security",
+                           "external/cwe/cwe-95"
+                        ]
+                     },
+                     "relationships" : [],
+                     "shortDescription" : {
+                        "text" : "Code injection"
+                     }
+                  },
+                  {
+                     "defaultConfiguration" : {
+                        "level" : "error"
+                     },
+                     "fullDescription" : {
+                        "text" : "Untrusted input reaches a shell command, letting an attacker"
+                     },
+                     "help" : {
+                        "markdown" : "**Shell command injection**\n\nUntrusted input reaches a shell command, letting an attacker\n",
+                        "text" : "Shell command injection\n\nUntrusted input reaches a shell command, letting an attacker\n"
+                     },
+                     "id" : "perl/command-injection",
+                     "name" : "Shell command injection",
+                     "properties" : {
+                        "precision" : "high",
+                        "security-severity" : "8.0",
+                        "tags" : [
+                           "security",
+                           "external/cwe/cwe-78"
+                        ]
+                     },
+                     "relationships" : [],
+                     "shortDescription" : {
+                        "text" : "Shell command injection"
+                     }
+                  },
+                  {
+                     "defaultConfiguration" : {
+                        "level" : "error"
+                     },
+                     "fullDescription" : {
+                        "text" : "Untrusted input is used as a printf/sprintf format string."
+                     },
+                     "help" : {
+                        "markdown" : "**Format string**\n\nUntrusted input is used as a printf/sprintf format string.\n",
+                        "text" : "Format string\n\nUntrusted input is used as a printf/sprintf format string.\n"
+                     },
+                     "id" : "perl/format-string",
+                     "name" : "Format string",
+                     "properties" : {
+                        "precision" : "medium",
+                        "security-severity" : "8.0",
+                        "tags" : [
+                           "security",
+                           "external/cwe/cwe-134"
+                        ]
+                     },
+                     "relationships" : [],
+                     "shortDescription" : {
+                        "text" : "Format string"
+                     }
+                  },
+                  {
+                     "defaultConfiguration" : {
+                        "level" : "error"
+                     },
+                     "fullDescription" : {
+                        "text" : "A password, secret, key or token is assigned a literal value."
+                     },
+                     "help" : {
+                        "markdown" : "**Hard-coded credentials**\n\nA password, secret, key or token is assigned a literal value.\n",
+                        "text" : "Hard-coded credentials\n\nA password, secret, key or token is assigned a literal value.\n"
+                     },
+                     "id" : "perl/hardcoded-credentials",
+                     "name" : "Hard coded credentials",
+                     "properties" : {
+                        "precision" : "medium",
+                        "security-severity" : "8.0",
+                        "tags" : [
+                           "security",
+                           "external/cwe/cwe-798"
+                        ]
+                     },
+                     "relationships" : [],
+                     "shortDescription" : {
+                        "text" : "Hard-coded credentials"
+                     }
+                  },
+                  {
+                     "defaultConfiguration" : {
+                        "level" : "warning"
+                     },
+                     "fullDescription" : {
+                        "text" : "A value that looks like a token, password, salt or key is"
+                     },
+                     "help" : {
+                        "markdown" : "**Insecure randomness**\n\nA value that looks like a token, password, salt or key is\n",
+                        "text" : "Insecure randomness\n\nA value that looks like a token, password, salt or key is\n"
+                     },
+                     "id" : "perl/insecure-randomness",
+                     "name" : "Insecure randomness",
+                     "properties" : {
+                        "precision" : "high",
+                        "security-severity" : "5.5",
+                        "tags" : [
+                           "security",
+                           "external/cwe/cwe-338"
+                        ]
+                     },
+                     "relationships" : [],
+                     "shortDescription" : {
+                        "text" : "Insecure randomness"
+                     }
+                  },
+                  {
+                     "defaultConfiguration" : {
+                        "level" : "error"
+                     },
+                     "fullDescription" : {
+                        "text" : "Untrusted input controls a filesystem path, allowing access to"
+                     },
+                     "help" : {
+                        "markdown" : "**Path traversal**\n\nUntrusted input controls a filesystem path, allowing access to\n",
+                        "text" : "Path traversal\n\nUntrusted input controls a filesystem path, allowing access to\n"
+                     },
+                     "id" : "perl/path-traversal",
+                     "name" : "Path traversal",
+                     "properties" : {
+                        "precision" : "medium",
+                        "security-severity" : "8.0",
+                        "tags" : [
+                           "security",
+                           "external/cwe/cwe-22"
+                        ]
+                     },
+                     "relationships" : [],
+                     "shortDescription" : {
+                        "text" : "Path traversal"
+                     }
+                  },
+                  {
+                     "defaultConfiguration" : {
+                        "level" : "warning"
+                     },
+                     "fullDescription" : {
+                        "text" : "Untrusted input becomes part of a compiled regular expression,"
+                     },
+                     "help" : {
+                        "markdown" : "**Regular expression injection**\n\nUntrusted input becomes part of a compiled regular expression,\n",
+                        "text" : "Regular expression injection\n\nUntrusted input becomes part of a compiled regular expression,\n"
+                     },
+                     "id" : "perl/regex-injection",
+                     "name" : "Regular expression injection",
+                     "properties" : {
+                        "precision" : "medium",
+                        "security-severity" : "5.5",
+                        "tags" : [
+                           "security",
+                           "external/cwe/cwe-1333",
+                           "external/cwe/cwe-730"
+                        ]
+                     },
+                     "relationships" : [],
+                     "shortDescription" : {
+                        "text" : "Regular expression injection"
+                     }
+                  },
+                  {
+                     "defaultConfiguration" : {
+                        "level" : "error"
+                     },
+                     "fullDescription" : {
+                        "text" : "Untrusted input is interpolated into a SQL statement."
+                     },
+                     "help" : {
+                        "markdown" : "**SQL injection**\n\nUntrusted input is interpolated into a SQL statement.\n",
+                        "text" : "SQL injection\n\nUntrusted input is interpolated into a SQL statement.\n"
+                     },
+                     "id" : "perl/sql-injection",
+                     "name" : "SQL injection",
+                     "properties" : {
+                        "precision" : "high",
+                        "security-severity" : "8.0",
+                        "tags" : [
+                           "security",
+                           "external/cwe/cwe-89"
+                        ]
+                     },
+                     "relationships" : [],
+                     "shortDescription" : {
+                        "text" : "SQL injection"
+                     }
+                  },
+                  {
+                     "defaultConfiguration" : {
+                        "level" : "error"
+                     },
+                     "fullDescription" : {
+                        "text" : "Untrusted input is deserialized, which can instantiate"
+                     },
+                     "help" : {
+                        "markdown" : "**Unsafe deserialization**\n\nUntrusted input is deserialized, which can instantiate\n",
+                        "text" : "Unsafe deserialization\n\nUntrusted input is deserialized, which can instantiate\n"
+                     },
+                     "id" : "perl/unsafe-deserialization",
+                     "name" : "Unsafe deserialization",
+                     "properties" : {
+                        "precision" : "high",
+                        "security-severity" : "8.0",
+                        "tags" : [
+                           "security",
+                           "external/cwe/cwe-502"
+                        ]
+                     },
+                     "relationships" : [],
+                     "shortDescription" : {
+                        "text" : "Unsafe deserialization"
+                     }
+                  },
+                  {
+                     "defaultConfiguration" : {
+                        "level" : "warning"
+                     },
+                     "fullDescription" : {
+                        "text" : "chmod() gives a file world-writable or world-readable"
+                     },
+                     "help" : {
+                        "markdown" : "**World-writable file**\n\nchmod() gives a file world-writable or world-readable\n",
+                        "text" : "World-writable file\n\nchmod() gives a file world-writable or world-readable\n"
+                     },
+                     "id" : "perl/world-writable-file",
+                     "name" : "World writable file",
+                     "properties" : {
+                        "precision" : "high",
+                        "security-severity" : "5.5",
+                        "tags" : [
+                           "security",
+                           "external/cwe/cwe-732"
+                        ]
+                     },
+                     "relationships" : [],
+                     "shortDescription" : {
+                        "text" : "World-writable file"
+                     }
+                  }
+               ],
+               "semanticVersion" : "1.0.0",
+               "version" : "1.0.0"
+            }
+         }
+      }
+   ],
+   "version" : "2.1.0"
+}
+
