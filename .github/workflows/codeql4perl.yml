@@ -26,6 +26,10 @@ jobs:
   scan:
     runs-on: ubuntu-latest
     name: Taint analysis
+    env:
+      # The repository is checked out into source/ (see Checkout Code), so the
+      # committed baseline is below source/, not at the workspace root.
+      BASELINE: source/.github/codeql4perl-baseline.sarif
     steps:
       - name: Checkout Code
         uses: actions/checkout@v7
@@ -71,9 +75,15 @@ jobs:
       # baseline is the deliberate way to accept a finding.
       - name: Fail on new findings
         run: |
+          if [ ! -s "$BASELINE" ]; then
+            echo '::error title=CodeQL4Perl::the committed baseline is missing'
+            echo "Nothing can be compared without $BASELINE; restore it from git."
+            echo 2 > codeql4perl-gate-exit.txt
+            exit 1
+          fi
           set +e
           perl codeql4perl/bin/codeql4perl database analyze perl-db \
-            --baseline .github/codeql4perl-baseline.sarif \
+            --baseline "$BASELINE" \
             --fail-on-findings --format text > codeql4perl-new-full.txt
           gate=$?
           set -e
@@ -96,8 +106,8 @@ jobs:
           if [ -s codeql4perl.sarif ]; then
             total=$(grep -c '"ruleId"' codeql4perl.sarif || true)
           fi
-          if [ -s .github/codeql4perl-baseline.sarif ]; then
-            known=$(grep -c '"ruleId"' .github/codeql4perl-baseline.sarif || true)
+          if [ -s "$BASELINE" ]; then
+            known=$(grep -c '"ruleId"' "$BASELINE" || true)
           fi
           if [ -s codeql4perl-new.txt ]; then
             new=$(grep -cE '^[^:]+:[0-9]+:[0-9]+: (error|warning|note): ' codeql4perl-new.txt || true)
@@ -123,9 +133,10 @@ jobs:
             if [ ! -s codeql4perl.sarif ]; then
               echo 'The analysis produced no SARIF, so there is nothing to triage yet: read'
               echo 'the "Analyze" step log above.'
-            elif [ "$gate" -gt 1 ]; then
-              echo "The new-findings gate itself failed (exit $gate), so nothing was"
-              echo 'compared: read the "Fail on new findings" step log first.'
+            elif [ "$gate" -ne 0 ] && [ "$new" -eq 0 ]; then
+              echo "The new-findings gate failed (exit $gate) without reporting any new"
+              echo 'finding, so it never compared anything: read the "Fail on new findings"'
+              echo 'step log first.'
             elif [ "$new" -gt 0 ]; then
               echo "**$new new finding(s) are not in the baseline, so this run failed.**"
               echo
@@ -155,7 +166,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           if [ ! -s codeql4perl.sarif ]; then
             echo '::warning title=CodeQL4Perl::no analysis output - check the Analyze step log'
-          elif [ "$gate" -gt 1 ]; then
+          elif [ "$gate" -ne 0 ] && [ "$new" -eq 0 ]; then
             echo '::warning title=CodeQL4Perl::the new-findings gate did not run - check its log'
           elif [ "$new" -gt 0 ]; then
             echo "::error title=CodeQL4Perl::$new new finding(s) not in the baseline failed this job"
