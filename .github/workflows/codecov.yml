@@ -23,7 +23,7 @@ jobs:
       - name: Install Dependencies
         run: |
           cpanm --quiet --notest --installdeps .
-          cpanm --quiet --notest Module::Build Devel::Cover Devel::Cover::Report::Codecov
+          cpanm --quiet --notest Module::Build Devel::Cover Devel::Cover::Report::Codecovbash
       - name: Build module
         run: |
           perl Makefile.PL
@@ -31,10 +31,17 @@ jobs:
         env:
           AUTHOR_TESTING: 1
           AUTOMATED_TESTING: 1
-      - name: Submit codecov
+      - name: Run tests and write coverage report
         env:
-          CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
           AUTOMATED_TESTING: 1
         run: |
-          CODECOV_TOKEN=${{ secrets.CODECOV_TOKEN }} cover -test
-          CODECOV_TOKEN=${{ secrets.CODECOV_TOKEN }} cover -report codecov
+          cover -test
+          # Devel::Cover::Report::Codecov is unmaintained and dies during its
+          # CI service detection; codecovbash only writes the JSON report
+          cover -report codecovbash
+      - name: Upload coverage to Codecov
+        uses: codecov/codecov-action@v7
+        with:
+          files: cover_db/codecov.json
+          fail_ci_if_error: true
+          token: ${{ secrets.CODECOV_TOKEN }}
