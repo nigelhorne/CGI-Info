@@ -48,9 +48,10 @@ jobs:
 
       # t/ is scanned as well, so the two perl/path-traversal flows in
       # t/edge_cases.t (%ENV reaching mkdir() and rmdir()) show up as code
-      # scanning alerts.  They are deliberate test fixtures, not bugs, so
-      # expect those two alerts as permanent noise; add back
-      # --exclude '/t/' to stop reporting them.
+      # scanning alerts.  They are deliberate test fixtures, not bugs: dismiss
+      # them in Security > Code scanning with the reason "Used in tests" and
+      # they stay dismissed (the fingerprints do not depend on line numbers).
+      # The run summary below says this, so no decision is needed per run.
       - name: Build database
         run: |
           perl codeql4perl/bin/codeql4perl database create perl-db \
@@ -65,19 +66,63 @@ jobs:
           perl codeql4perl/bin/codeql4perl database analyze perl-db \
             --format text | tee codeql4perl.txt
 
+      # The run summary is the report: it says what the findings are and what
+      # to do about them, so a red or green run needs no follow-up question.
       - name: Summarise findings
         if: always()
         run: |
+          findings=0
+          outside=0
+          if [ -s codeql4perl.txt ]; then
+            findings=$(grep -cE '^[^:]+:[0-9]+:[0-9]+: (error|warning|note): ' codeql4perl.txt || true)
+            outside=$(grep -E '^[^:]+:[0-9]+:[0-9]+: (error|warning|note): ' codeql4perl.txt \
+              | grep -vcE '^t/' || true)
+          fi
           {
             echo '## CodeQL4Perl'
+            echo
             if [ -s codeql4perl.txt ]; then
               echo '```'
               cat codeql4perl.txt
               echo '```'
             else
-              echo 'No findings.'
+              echo 'The Analyze step produced no text output - see its log above.'
             fi
+            echo
+            echo '### What to do next'
+            echo
+            if [ ! -s codeql4perl.txt ]; then
+              echo 'Nothing to triage here: the analysis did not run, so read the Analyze log first.'
+            elif [ "$findings" -eq 0 ]; then
+              echo 'Nothing: this run found no findings.'
+            elif [ "$outside" -eq 0 ]; then
+              echo "$findings finding(s), all under \`t/\`: the deliberate path-traversal"
+              echo 'fixtures in `t/edge_cases.t` (`%ENV` reaching `mkdir()` and `rmdir()`).'
+              echo 'Nothing to fix in the module.'
+              echo
+              echo 'If those alerts show as open, open **Security > Code scanning**, select'
+              echo 'the alert and choose **Dismiss > Used in tests**. The dismissal survives'
+              echo 'later runs because the alert fingerprints are not tied to line numbers.'
+            else
+              echo "**$outside finding(s) outside \`t/\` need triage.**"
+              echo
+              echo '1. Open **Security > Code scanning** and read each alert with its dataflow.'
+              echo '2. Fix the dataflow, or dismiss the alert as a false positive / won'"'"'t fix.'
+              echo '3. To make new findings fail this job, add `--fail-on-findings` to Analyze,'
+              echo '   together with `--baseline` or `--exclude "/t/"`, or the fixtures fail it.'
+            fi
+            echo
+            echo 'Queries and severities: https://github.com/nigelhorne/CodeQL4Perl#queries'
           } >> "$GITHUB_STEP_SUMMARY"
+          if [ ! -s codeql4perl.txt ]; then
+            echo '::warning title=CodeQL4Perl::no analysis output - check the Analyze step log'
+          elif [ "$outside" -gt 0 ]; then
+            echo "::warning title=CodeQL4Perl::$outside finding(s) outside t/ need triage in Security > Code scanning"
+          elif [ "$findings" -gt 0 ]; then
+            echo "::notice title=CodeQL4Perl::$findings expected t/edge_cases.t fixture finding(s) - no action needed"
+          else
+            echo '::notice title=CodeQL4Perl::no findings'
+          fi
 
       # This is what puts the findings on GitHub itself: the run gets a
       # "Code scanning results" tile and the alerts appear under
