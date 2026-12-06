@@ -29,7 +29,6 @@ permissions:
 
 jobs:
   scan:
-    name: Taint analysis
     uses: nigelhorne/CodeQL4Perl/.github/workflows/codeql4perl.yml@master
     # Keep scanning on the Perl this repository tests with; the shared
     # workflow's default is newer.
