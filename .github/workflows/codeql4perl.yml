@@ -1,6 +1,12 @@
 ---
-# Taint analysis with CodeQL4Perl, a CodeQL-style dataflow scanner for Perl.
+# Taint analysis with CodeQL4Perl.  The scan itself - the gate, the run
+# summary and the baseline handling - is a reusable workflow in CodeQL4Perl,
+# so it is written once and shared rather than copied:
 # https://github.com/nigelhorne/CodeQL4Perl
+#
+# The baseline this gates on is .github/codeql4perl-baseline.sarif here; with
+# no such file the first run reports its findings and offers them as a
+# baseline instead of failing.
 name: CodeQL4Perl
 
 on:
@@ -18,178 +24,14 @@ concurrency:
 
 permissions:
   contents: read
-  # Needed by upload-sarif below, so the results become code scanning alerts
-  # instead of only a file in the run's artifacts.
+  # upload-sarif needs this to open alerts, not just attach a file.
   security-events: write
 
 jobs:
   scan:
-    runs-on: ubuntu-latest
     name: Taint analysis
-    env:
-      # The repository is checked out into source/ (see Checkout Code), so the
-      # committed baseline is below source/, not at the workspace root.
-      BASELINE: source/.github/codeql4perl-baseline.sarif
-    steps:
-      - name: Checkout Code
-        uses: actions/checkout@v7
-        with:
-          path: source
-
-      - name: Checkout CodeQL4Perl
-        uses: actions/checkout@v7
-        with:
-          repository: nigelhorne/CodeQL4Perl
-          path: codeql4perl
-
-      - name: Setup Perl
-        uses: shogo82148/actions-setup-perl@v1
-        with:
-          perl-version: "5.40"
-
-      - name: Install CodeQL4Perl
-        run: cpanm -iqn --installdeps --notest ./codeql4perl
-
-      # t/ is scanned as well, so the two perl/path-traversal flows in
-      # t/edge_cases.t (%ENV reaching mkdir() and rmdir()) show up as code
-      # scanning alerts.  They are deliberate test fixtures, not bugs: they are
-      # accepted in .github/codeql4perl-baseline.sarif and dismissed in
-      # Security > Code scanning as "Used in tests".  Because the fingerprints
-      # do not depend on line numbers, neither needs refreshing for a moved
-      # fixture; refresh the baseline only when a finding is fixed or accepted.
-      - name: Build database
-        run: |
-          perl codeql4perl/bin/codeql4perl database create perl-db \
-            --source-root source --quiet
-
-      # The SARIF keeps every finding, so code scanning still lists the known
-      # t/ fixtures (as dismissed alerts) and anything new.
-      - name: Analyze
-        run: |
-          perl codeql4perl/bin/codeql4perl database analyze perl-db \
-            --format sarif -o codeql4perl.sarif
-
-      # The gate: --baseline drops the findings already accepted in
-      # .github/codeql4perl-baseline.sarif, so --fail-on-findings only fails
-      # this job for findings that are not in that file.  Replacing the
-      # baseline is the deliberate way to accept a finding.
-      - name: Fail on new findings
-        run: |
-          if [ ! -s "$BASELINE" ]; then
-            echo '::error title=CodeQL4Perl::the committed baseline is missing'
-            echo "Nothing can be compared without $BASELINE; restore it from git."
-            echo 2 > codeql4perl-gate-exit.txt
-            exit 1
-          fi
-          set +e
-          perl codeql4perl/bin/codeql4perl database analyze perl-db \
-            --baseline "$BASELINE" \
-            --fail-on-findings --format text > codeql4perl-new-full.txt
-          gate=$?
-          set -e
-          echo "$gate" > codeql4perl-gate-exit.txt
-          grep -E '^[^:]+:[0-9]+:[0-9]+: (error|warning|note): ' \
-            codeql4perl-new-full.txt > codeql4perl-new.txt || true
-          cat codeql4perl-new.txt
-          exit "$gate"
-
-      # The run summary is the report: what the findings are, which of them
-      # failed the job, and what to do about them.
-      - name: Summarise findings
-        if: always()
-        run: |
-          total=0
-          known=0
-          new=0
-          gate=0
-          # One "ruleId" per SARIF result (the rule catalogue uses "id").
-          if [ -s codeql4perl.sarif ]; then
-            total=$(grep -c '"ruleId"' codeql4perl.sarif || true)
-          fi
-          if [ -s "$BASELINE" ]; then
-            known=$(grep -c '"ruleId"' "$BASELINE" || true)
-          fi
-          if [ -s codeql4perl-new.txt ]; then
-            new=$(grep -cE '^[^:]+:[0-9]+:[0-9]+: (error|warning|note): ' codeql4perl-new.txt || true)
-          fi
-          if [ -s codeql4perl-gate-exit.txt ]; then
-            gate=$(cat codeql4perl-gate-exit.txt)
-          fi
-          {
-            echo '## CodeQL4Perl'
-            echo
-            echo "Findings this run: **$total**. Accepted in the baseline: **$known**. New: **$new**."
-            echo
-            if [ "$new" -gt 0 ]; then
-              echo '### New findings - these failed the job'
-              echo
-              echo '```'
-              cat codeql4perl-new.txt
-              echo '```'
-              echo
-            fi
-            echo '### What to do next'
-            echo
-            if [ ! -s codeql4perl.sarif ]; then
-              echo 'The analysis produced no SARIF, so there is nothing to triage yet: read'
-              echo 'the "Analyze" step log above.'
-            elif [ "$gate" -ne 0 ] && [ "$new" -eq 0 ]; then
-              echo "The new-findings gate failed (exit $gate) without reporting any new"
-              echo 'finding, so it never compared anything: read the "Fail on new findings"'
-              echo 'step log first.'
-            elif [ "$new" -gt 0 ]; then
-              echo "**$new new finding(s) are not in the baseline, so this run failed.**"
-              echo
-              echo '1. Open **Security > Code scanning** and read each alert with its dataflow.'
-              echo '2. Fix the dataflow - that is what turns this job green again. For a'
-              echo '   deliberate pattern (a test fixture, or a path the caller chose), accept'
-              echo '   it on purpose instead: download the `codeql4perl-sarif` artifact from'
-              echo '   this run, replace `.github/codeql4perl-baseline.sarif` with it, and'
-              echo '   commit the change.'
-              echo '3. Dismissing an alert in Security does not affect this job; only the code'
-              echo '   and the committed baseline do.'
-            else
-              echo 'Nothing: every finding in this run is already in the baseline.'
-              echo
-              echo 'The known findings are the deliberate path-traversal fixtures in'
-              echo '`t/edge_cases.t`, dismissed in Security > Code scanning as "Used in'
-              echo 'tests". They live in `.github/codeql4perl-baseline.sarif`, so they cannot'
-              echo 'fail the job. When you fix one, or its message changes, refresh the'
-              echo 'baseline by replacing it with the `codeql4perl-sarif` artifact of a run.'
-            fi
-            echo
-            echo 'The job runs `analyze --baseline .github/codeql4perl-baseline.sarif` with'
-            echo '`--fail-on-findings`, so only findings absent from that file fail it. The'
-            echo 'SARIF uploaded to code scanning always contains every finding.'
-            echo
-            echo 'Queries and severities: https://github.com/nigelhorne/CodeQL4Perl#queries'
-          } >> "$GITHUB_STEP_SUMMARY"
-          if [ ! -s codeql4perl.sarif ]; then
-            echo '::warning title=CodeQL4Perl::no analysis output - check the Analyze step log'
-          elif [ "$gate" -ne 0 ] && [ "$new" -eq 0 ]; then
-            echo '::warning title=CodeQL4Perl::the new-findings gate did not run - check its log'
-          elif [ "$new" -gt 0 ]; then
-            echo "::error title=CodeQL4Perl::$new new finding(s) not in the baseline failed this job"
-          else
-            echo "::notice title=CodeQL4Perl::no new findings ($total in this run, all in the baseline)"
-          fi
-
-      # This is what puts the findings on GitHub itself: the run gets a
-      # "Code scanning results" tile and the alerts appear under
-      # Security > Code scanning (and as annotations on pull requests).
-      - name: Upload SARIF to code scanning
-        if: always()
-        uses: github/codeql-action/upload-sarif@v4
-        with:
-          sarif_file: codeql4perl.sarif
-          category: codeql4perl
-
-      # The raw SARIF is kept as an artifact for tools that want the file:
-      # it is also the file to commit as the baseline when accepting a finding.
-      - name: Upload SARIF artifact
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: codeql4perl-sarif
-          path: codeql4perl.sarif
-          if-no-files-found: warn
+    uses: nigelhorne/CodeQL4Perl/.github/workflows/codeql4perl.yml@master
+    # Keep scanning on the Perl this repository tests with; the shared
+    # workflow's default is newer.
+    with:
+      perl-version: "5.40"
