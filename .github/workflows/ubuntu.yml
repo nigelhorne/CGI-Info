@@ -42,7 +42,6 @@ jobs:
       - uses: actions/checkout@main
         with:
           submodules: recursive
-      - uses: codecov/codecov-action@v7
       - run: perl -V
       - name: Install Dependencies
         run: |
@@ -50,12 +49,13 @@ jobs:
           cpanm -iqn --skip-satisfied Test::Script Test::Portability::Files Test::Taint Test::Carp Test::Compile Test::Pod::Coverage LWP::UserAgent
           cpanm -iqn --skip-satisfied --installdeps --notest .
       - name: Run Tests
+        # cover -test runs "make test" but not "perl Makefile.PL".
+        # Devel::Cover::Report::Codecov uploads the report itself; a failed
+        # upload (no token on a fork, Codecov outage) mustn't fail the tests.
         run: |
+          perl Makefile.PL
           cover -test
-          cover -report codecov
-          curl -Os https://uploader.codecov.io/latest/linux/codecov
-          chmod +x codecov
-          ./codecov -t ${{ secrets.CODECOV_TOKEN }}
+          cover -report codecov || echo '::warning::Codecov upload failed'
         shell: bash
         env:
           CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}

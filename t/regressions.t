@@ -265,7 +265,11 @@ subtest 'max_upload_size caps the body even when max_body_size is larger' => sub
 sub search_engine_without_browserdetect {
 	my ($remote, $hostname, %args) = @_;
 
-	local $INC{'HTTP/BrowserDetect.pm'} = undef;
+	# Make "require HTTP::BrowserDetect" fail.  Don't use
+	# "local $INC{...} = undef": perl before 5.32 treats that as
+	# already loaded, so require succeeds and ->new dies on an empty package.
+	local @INC = (sub { die "hidden by t/regressions.t\n" if($_[1] eq 'HTTP/BrowserDetect.pm'); return }, @INC);
+	delete local $INC{'HTTP/BrowserDetect.pm'};
 	my $guard = mock_scoped 'CGI::Info::_verified_hostname' => sub { return $hostname };
 	local %ENV = cgi_env(HTTP_USER_AGENT => 'Some crawler/1.0', REMOTE_ADDR => $remote);
 

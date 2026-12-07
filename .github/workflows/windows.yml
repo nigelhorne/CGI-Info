@@ -21,10 +21,16 @@ jobs:
           - windows-2022
           - windows-latest
         perl: ["5.40", "5.38", "5.36", "5.34", "5.32", "5.30", "5.28"]
+        exclude:
+          # On the windows-2025-vs2026 image, XS modules built for
+          # actions-setup-perl's 5.40.5 won't load ("Clone.c: loadable
+          # library and perl binaries are mismatched").  5.40 is still
+          # tested on windows-2022.
+          - os: windows-latest
+            perl: "5.40"
     name: Perl ${{ matrix.perl }} on ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
-      - uses: codecov/codecov-action@v7
       - name: Setup perl
         uses: shogo82148/actions-setup-perl@v1
         with:
@@ -35,13 +41,19 @@ jobs:
           cpanm -iqn --skip-satisfied File::Spec ExtUtils::MakeMaker Devel::Cover::Report::Codecov Test::Harness
           cpanm -iqn --skip-satisfied Test::Script Test::Portability::Files Test::Taint Test::Carp Test::Compile Test::Pod::Coverage LWP::UserAgent
           cpanm -iqn --skip-satisfied --installdeps --notest .
+      # One command per step: PowerShell fails a step only on the exit
+      # status of its last command, so "cover -test" failing used to pass.
+      # cover -test runs "make test" but not "perl Makefile.PL".
+      - name: Configure
+        run: perl Makefile.PL
       - name: Run Tests
-        run: |
-          choco --no-progress install codecov
-          cover -test
-          cover -report codecov
-          curl -Os https://uploader.codecov.io/latest/windows/codecov.exe
-          ./codecov -t ${{ secrets.CODECOV_TOKEN }}
+        run: cover -test
         env:
           AUTHOR_TESTING: 1
+      # Devel::Cover::Report::Codecov uploads the report itself; a failed
+      # upload (no token on a fork, Codecov outage) mustn't fail the tests.
+      - name: Upload coverage
+        run: cover -report codecov
+        continue-on-error: true
+        env:
           CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}

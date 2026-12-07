@@ -160,6 +160,9 @@ It takes other optional parameters:
     The maximum file size in bytes you can upload.
     Use `-1` for no limit.
     The default is 512 KB (524288 bytes).
+    It also caps every POST body, whatever `max_body_size` says: a
+    `max_body_size` larger than `max_upload_size`, or `-1`, has no effect
+    unless `max_upload_size` is raised too.
 
 - `max_body_size`
 
@@ -483,6 +486,17 @@ Returns undef if the parameters can't be determined or if none were given.
 If an argument is given twice or more, then the values are put in a comma
 separated string.
 
+Character encoding: values are not decoded to Perl characters, except in a
+JSON body.  A URL-encoded or multipart value is returned as the octets that
+were sent, after `%XX` and `+` decoding, so `%C3%A9` (UTF-8 for
+e-acute) is a string of length 2, and invalid UTF-8 is passed through
+unchanged.  A JSON body is decoded by [JSON::MaybeXS](https://metacpan.org/pod/JSON%3A%3AMaybeXS), so the same text
+sent as JSON is a string of length 1 with the UTF-8 flag on.
+`allow` rules are matched against these values, so a rule such as
+`qr/^\w+$/` rejects UTF-8 octets that aren't ASCII.  Decode the values
+yourself, for example with `Encode::decode('UTF-8', $value)`, if you need
+characters.
+
 The returned hash value can be passed into [CGI::Untaint](https://metacpan.org/pod/CGI%3A%3AUntaint).
 
 Takes the optional parameters allow, logger and upload\_dir.
@@ -711,6 +725,7 @@ A hash reference of sanitised parameters, or undef.
 When undef is returned, ["status($status)"](#status-status) gives the reason:
 
 - 200 - no parameters were given
+- 400 - the POST body was shorter than `CONTENT_LENGTH`, or a JSON body couldn't be parsed or wasn't a JSON object
 - 403 - the WAF blocked the request, or an XML body contained a DOCTYPE/ENTITY declaration (unless `allow_dtd` is set)
 - 405 - the request method was OPTIONS, DELETE or PATCH
 - 411 - a POST arrived without a valid CONTENT\_LENGTH
@@ -783,7 +798,8 @@ Returns a boolean if the website is being viewed on a mobile
 device such as a smartphone.
 All tablets are mobile, but not all mobile devices are tablets.
 
-Can be overridden by the IS\_MOBILE environment setting
+Can be overridden by the IS\_MOBILE environment setting:
+a true value forces "mobile", and `0` or the empty string forces "not mobile".
 
 #### Api Specification
 
@@ -794,8 +810,8 @@ None.
 ##### Output
 
 1 if the client is a mobile device (including tablets), otherwise 0.
-If the `IS_MOBILE` environment variable is true, its value is returned
-unchanged.
+If the `IS_MOBILE` environment variable is set, the result is 1 when it is
+true and 0 when it is `0` or the empty string, and nothing else is checked.
 Checked, in order: `HTTP_SEC_CH_UA_MOBILE` equal to `?1`,
 `HTTP_X_WAP_PROFILE`, the User-Agent, the cache (if one was given), and
 [HTTP::BrowserDetect](https://metacpan.org/pod/HTTP%3A%3ABrowserDetect) (if installed).
@@ -1073,7 +1089,9 @@ None.
 
 A true value if the client is a robot (including AI crawlers and clients
 whose User-Agent contains SQL injection), otherwise 0.
-Returns 0 when `REMOTE_ADDR` or `HTTP_USER_AGENT` is not set.
+When `REMOTE_ADDR` or `HTTP_USER_AGENT` is not set, returns 1 if
+is\_ai() is true (for example because `IS_AI` is set), otherwise 0,
+so that is\_ai() always implies is\_robot().
 When a SQL injection attempt is detected the status is also set to 403.
 
 ```perl
@@ -1094,7 +1112,18 @@ if(CGI::Info->new()->is_search_engine()) {
 }
 ```
 
-Can be overridden by the IS\_SEARCH\_ENGINE environment setting
+Can be overridden by the IS\_SEARCH\_ENGINE environment setting:
+a true value forces "search engine", and `0` or the empty string forces
+"not a search engine".
+
+When [HTTP::BrowserDetect](https://metacpan.org/pod/HTTP%3A%3ABrowserDetect) can't be loaded, the client's address is looked
+up instead.  It counts as a search engine only if its reverse DNS name is in
+`googlebot.com`, `google.com` (other than Google's user proxies),
+`search.msn.com` or `crawl.amazonbot.amazon`, and that name resolves back
+to the same address (forward-confirmed reverse DNS), or if it is in one of
+Alibaba's crawler networks.
+IPv4 and IPv6 addresses are both supported.
+These lookups can be slow; give a `cache` to avoid repeating them.
 
 #### Api Specification
 
@@ -1104,8 +1133,9 @@ None.
 
 ##### Output
 
-A true value if the client is a search engine, otherwise 0.
-`$ENV{IS_SEARCH_ENGINE}` overrides detection.
+1 if the client is a search engine, otherwise 0.
+When `$ENV{IS_SEARCH_ENGINE}` is set, the result is 1 when it is true and 0
+when it is `0` or the empty string, and nothing else is checked.
 Returns 0 when `REMOTE_ADDR` or `HTTP_USER_AGENT` is not set.
 
 ```perl
@@ -1571,11 +1601,21 @@ new : ClassName x Params --> CGIInfo
 new(class, params) ^=
   let configured == Object::Configure::configure(class, params)
   in  CGIInfo {
-        max_upload_size |-> configured.max_upload_size ?? MAX_UPLOAD_SIZE_DEFAULT,
-        allow           |-> configured.allow ?? null,
-        upload_dir      |-> configured.upload_dir ?? null,
+        max_upload_size      |-> configured.max_upload_size ?? MAX_UPLOAD_SIZE_DEFAULT,
+        allow_dtd            |-> configured.allow_dtd ?? false,
+        dtd_warning_interval |-> configured.dtd_warning_interval ?? DTD_WARNING_INTERVAL_DEFAULT,
+        max_body_size        |-> configured.max_body_size ?? null,
+        max_params           |-> configured.max_params ?? MAX_PARAMS_DEFAULT,
+        max_parts            |-> configured.max_parts ?? MAX_PARTS_DEFAULT,
+        max_part_headers     |-> configured.max_part_headers ?? MAX_PART_HEADERS_DEFAULT,
+        max_nesting_depth    |-> configured.max_nesting_depth ?? MAX_NESTING_DEPTH_DEFAULT,
+        allow                |-> configured.allow ?? null,
+        upload_dir           |-> configured.upload_dir ?? null,
         ...configured
       }
+
+-- A null max_body_size means the body limit is max_upload_size;
+-- a negative limit means no limit.
 
 -- Pre-conditions
 pre new(class, params) ^=
@@ -1596,8 +1636,12 @@ clone(self, params) ^=
 ### Specification of Param()
 
 Let F be the set of all possible CGI field names, V be the set of all
-possible (sanitised) scalar values, and allow : F -> Regex | undef be the
-current allow-list schema (undef means all fields are permitted).
+possible (sanitised) scalar values, and allow : F -> Rule | undef be the
+current allow-list schema (undef means all fields are permitted), where a
+Rule is a regular expression, a code reference called as
+rule(f, v, info), or a Params::Validate::Strict rule set.
+accepts(r, v) is true when v matches the regular expression r, the code
+reference r returns true, or v passes the rule set r.
 
 ```perl
 param : F? -> V | HashRef | undef
@@ -1605,12 +1649,18 @@ param : F? -> V | HashRef | undef
 param() =  params()
 
 param(f) =
-  f not in dom(allow) /\ allow /= undef =>  warn; undef
-  f in params()                          =>  params()(f)
-  otherwise                              =>  undef
+  f not in dom(allow) /\ allow /= undef            =>  warn; undef
+  f in raw() /\ ~accepts(allow(f), raw()(f))       =>  status' = 422; undef
+  f in params()                                    =>  params()(f)
+  otherwise                                        =>  undef
 ```
 
+where raw() is the request's parameters before the allow rules are applied.
+
 Safety invariant: for all f, param(f) /= undef => f in dom(allow) \\/ allow = undef.
+
+The invariant holds even after a rule raises an exception that the caller
+catches: the allow list and re-entrancy state are restored on the way out.
 
 ### Specification of Is\_Ai()
 
