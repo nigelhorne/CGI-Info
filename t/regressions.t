@@ -92,6 +92,42 @@ subtest 'param(): a validator may call param() on other fields' => sub {
 	ok($info->{allow} && !$info->{in_param}, 'state is restored afterwards');
 };
 
+subtest 'allow: a validator that calls params() does not recurse' => sub {
+	local %ENV = cgi_env(REQUEST_METHOD => 'GET', QUERY_STRING => 'a=1&evil=2');
+
+	my $seen;
+	my $info = CGI::Info->new(
+		logger => sub { },
+		allow => { a => sub { my (undef, undef, $i) = @_; $seen = $i->params(); return 1 } },
+	);
+
+	# Before the fix this recursed until memory ran out, so guard with a
+	# depth check rather than letting a regression take the test run down
+	my $depth = 0;
+	my $guard = mock_scoped 'CGI::Info::_trace' => sub { die "recursion\n" if(++$depth > 100) };
+
+	my $params;
+	lives_ok { $params = $info->params() } 'params() returns';
+	is_deeply($params, { a => 1 }, 'the result is filtered by the allow list');
+	is_deeply($seen, { a => 1, evil => 2 }, 'the validator saw the unfiltered request');
+	is_deeply($info->params(), { a => 1 }, "the nested call's unfiltered result was not cached");
+	ok($info->{allow} && !$info->{in_param}, 'state is restored afterwards');
+};
+
+subtest 'param() mutant guard: param() returning params() inside a validator terminates' => sub {
+	# A mutant of param() that returns params() for a named field made the
+	# validator below re-run validation without end (mutation run 47851487161)
+	local %ENV = cgi_env(REQUEST_METHOD => 'GET', QUERY_STRING => 'flag=1&score=50');
+
+	my $info = CGI::Info->new(logger => sub { }, allow => {
+		flag => qr/^[01]$/,
+		score => sub { my (undef, $v, $i) = @_; my $p = $i->params(); return $p->{flag} && $v <= 100 },
+	});
+	my $depth = 0;
+	my $guard = mock_scoped 'CGI::Info::_trace' => sub { die "recursion\n" if(++$depth > 100) };
+	lives_ok { is_deeply($info->params(), { flag => 1, score => 50 }, 'both accepted') } 'no runaway recursion';
+};
+
 subtest 'allow: a code reference that rejects a value sets status 422' => sub {
 	local %ENV = cgi_env(REQUEST_METHOD => 'GET', QUERY_STRING => 'a=1&b=2');
 

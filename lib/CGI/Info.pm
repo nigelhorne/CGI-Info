@@ -1273,25 +1273,36 @@ sub _xml_complexity :Protected {
 	my $pos = 0;
 	my $length = length($xml);
 
+	# Each "last" below is the loop's exit when no more markup is found.  A
+	# mutant of one (e.g. an inverted condition) can loop forever, and
+	# test-generator-mutate has no per-mutant timeout, so they aren't mutated.
 	while($pos < $length) {
 		my $start = index($xml, '<', $pos);
+		## MUTANT_SKIP_BEGIN
 		last if($start < 0);
+		## MUTANT_SKIP_END
 
 		if(substr($xml, $start, 4) eq '<!--') {
 			my $end = index($xml, '-->', $start + 4);
+			## MUTANT_SKIP_BEGIN
 			last if($end < 0);
+			## MUTANT_SKIP_END
 			$pos = $end + 3;
 			next;
 		}
 		if(substr($xml, $start, 9) eq '<![CDATA[') {
 			my $end = index($xml, ']]>', $start + 9);
+			## MUTANT_SKIP_BEGIN
 			last if($end < 0);
+			## MUTANT_SKIP_END
 			$pos = $end + 3;
 			next;
 		}
 
 		my $end = $self->_xml_tag_end($xml, $start + 1);
+		## MUTANT_SKIP_BEGIN
 		last if($end < 0);
+		## MUTANT_SKIP_END
 		my $tag = substr($xml, $start + 1, $end - $start - 1);
 		$pos = $end + 1;
 
@@ -1724,7 +1735,20 @@ sub params {
 						next;	# Skip to the next parameter
 					}
 				} elsif(ref($schema) eq 'CODE') {
-					unless($schema->($key, $value, $self)) {
+					# The validator may call param() or params() on this
+					# object.  Those nested calls run without the allow list,
+					# so they can't run the validators again (a validator
+					# calling params() recursed until memory ran out), and
+					# their unfiltered result isn't left cached.  local
+					# restores everything even if the validator dies.
+					my $accepted = do {
+						local $self->{in_param} = 1;
+						delete local $self->{allow};
+						delete local $self->{paramref};
+						delete local $self->{_limits_key};
+						$schema->($key, $value, $self);
+					};
+					unless($accepted) {
 						$self->_info("Block $key = $value");
 						$self->status(422);	# As for a regex or a rule set
 						next;
@@ -2040,7 +2064,11 @@ sub _multipart_data :Protected {
 		while($remaining > 0) {
 			my $chunk;
 			my $got = read(STDIN, $chunk, $remaining);
+			# Loop exit at end of input: a mutant of this line (e.g. && to ||)
+			# loops forever, and test-generator-mutate has no per-mutant timeout
+			## MUTANT_SKIP_BEGIN
 			last unless(defined($got) && ($got > 0));
+			## MUTANT_SKIP_END
 			$buffer .= $chunk;
 			$remaining -= $got;
 		}

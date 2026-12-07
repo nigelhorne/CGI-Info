@@ -31,6 +31,11 @@ Revision history for CGI-Info
 	- is_mobile() and is_search_engine() return 1 or 0 when IS_MOBILE or
 	  IS_SEARCH_ENGINE is set, rather than the variable's value, and setting
 	  either to 0 or the empty string now forces a false result.
+	- An allow rule given as a code reference that called params() on the
+	  same object recursed until memory ran out.  While a validator runs,
+	  nested param() and params() calls now parse without the allow list,
+	  and their unfiltered result isn't left cached.  Found by mutation
+	  testing, where a mutant of param() hung the dashboard run.
 	- An allow rule given as a code reference that rejects a value now sets
 	  status 422, as a regular expression or rule set already did.
 	- Fix t/allow.t with Log::Abstraction 0.42, which traps exceptions thrown
