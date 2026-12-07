@@ -487,6 +487,12 @@ subtest 'HTTP method validation' => sub {
 	$params = $info->params();
 	is($info->{status}, 405, 'DELETE method returns 405');
 
+	# Test PATCH method
+	$ENV{REQUEST_METHOD} = 'PATCH';
+	$params = $info->params();
+	is($params, undef, 'PATCH method returns no parameters');
+	is($info->{status}, 405, 'PATCH method returns 405');
+
 	# Test unsupported method
 	$ENV{REQUEST_METHOD} = 'QUERY';
 	$params = $info->params();

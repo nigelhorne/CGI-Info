@@ -35,6 +35,7 @@ WriteMakefile(
 	CONFIGURE_REQUIRES => {
 		'ExtUtils::MakeMaker' => 6.64,	# Minimum version for TEST_REQUIRES
 	}, PREREQ_PM => {
+		'autodie' => 0,
 		'boolean' => 0,
 		'Carp' => 0,
 		'File::Spec' => 3.4,
@@ -53,6 +54,7 @@ WriteMakefile(
 		'Cwd' => 0,
 		'Socket' => 0,
 		'HTTP::BrowserDetect' => 3.10,	# Include bingbot
+		'IPC::System::Simple' => 0,	# Needed by "use autodie qw(:all)"
 		'File::Basename' => 0,
 		'String::Clean::XSS' => 0,
 		'JSON::MaybeXS' => 0,
@@ -90,11 +92,9 @@ WriteMakefile(
 		'Test::RequiresInternet' => 0,
 		'Test::Script' => 1.12,
 		'Test::Which' => 0,
-		'autodie' => 0,
 		'strict' => 0,
 		'warnings' => 0,
 		'IPC::Run3' => 0,
-		'IPC::System::Simple' => 0,
 		'Sub::Identify' => 0,
 		'Taint::Runtime' => 0,
 		'Test::Returns' => 0,
@@ -121,13 +121,9 @@ WriteMakefile(
 				web => 'https://github.com/nigelhorne/CGI-Info',
 				# license => 'http://dev.perl.org/licenses/',
 			}, bugtracker => {
-				web => 'https://rt.cpan.org/Public/Dist/Display.html?Name=CGI-Info',
-				url => 'https://rt.cpan.org/Public/Dist/Display.html?Name=CGI-Info',
-				# web => 'https://github.com/nigelhorne/CGI-Info/issues',
-				# url => 'https://github.com/nigelhorne/CGI-Info/issues',
-				mailto => 'bug-CGI-Info@rt.cpan.org'
+				web => 'https://github.com/nigelhorne/CGI-Info/issues',
 			}
 		},
 	},
-	MIN_PERL_VERSION	=> '5.010'
+	MIN_PERL_VERSION	=> '5.026'	# Dependencies such as Params::Validate::Strict need 5.26
 );

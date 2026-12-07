@@ -29,3 +29,12 @@ param
 params
 tmpdir
 www
+CDATA
+ClaudeBot
+DTD
+FastCGI
+GPTBot
+PSEUDOCODE
+PerplexityBot
+ai
+macOS

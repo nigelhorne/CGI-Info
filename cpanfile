@@ -1,12 +1,13 @@
 # Generated from Makefile.PL using makefilepl2cpanfile
 
-requires 'perl', '5.010';
+requires 'perl', '5.026';
 
 requires 'Carp';
 requires 'Cwd';
 requires 'File::Basename';
 requires 'File::Spec', '3.4';
 requires 'HTTP::BrowserDetect', '3.10';   # Include bingbot
+requires 'IPC::System::Simple';   # Needed by "use autodie qw(:all)"
 requires 'JSON::MaybeXS';
 requires 'Log::Abstraction', '0.10';
 requires 'Net::CIDR';
@@ -22,6 +23,7 @@ requires 'Sub::Protected';
 requires 'Sys::Hostname';
 requires 'Sys::Path';
 requires 'URI::Heuristic';
+requires 'autodie';
 requires 'boolean';
 requires 'namespace::clean';
 
@@ -44,7 +46,6 @@ on 'test' => sub {
 	requires 'FindBin';
 	requires 'IO::Interactive';
 	requires 'IPC::Run3';
-	requires 'IPC::System::Simple';
 	requires 'JSON::PP', '4.02';   # Fix http://www.cpantesters.org/cpan/report/78a1401c-42de-11e9-bf31-80c71e9d5857
 	requires 'LWP::UserAgent';
 	requires 'POSIX';
@@ -66,7 +67,6 @@ on 'test' => sub {
 	requires 'Test::Which';
 	requires 'Tie::Filehandle::Preempt::Stdin';
 	requires 'YAML::XS';
-	requires 'autodie';
 	requires 'strict';
 	requires 'warnings';
 	recommends 'CHI';   # Optional: t/is_robot.t, t/is_search.t

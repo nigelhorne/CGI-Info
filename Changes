@@ -2,13 +2,35 @@ Revision history for CGI-Info
 
 1.18
 	[ Bug Fixes ]
-	- PATCH now gives 405 not 501
+	- A PATCH request now gets HTTP status 405 (Method Not Allowed), as
+	  OPTIONS and DELETE do, rather than 501 (Not Implemented).  status()
+	  also returns 405 for PATCH before params() has been called.
+	- autodie and IPC::System::Simple are now declared as runtime
+	  prerequisites.  "use autodie qw(:all)" loads IPC::System::Simple, so
+	  CGI::Info could not be loaded when it was installed without its test
+	  prerequisites (e.g. cpanm --notest).
 	- Fix t/allow.t with Log::Abstraction 0.42, which traps exceptions thrown
 	  by a CODE logger.  The test relied on a logger that died on warn to
 	  detect a disallowed parameter; it now checks messages() instead.
 	  Callers using the same technique should note that, with
 	  Log::Abstraction 0.42 or later, a dying logger no longer aborts the
 	  request: the disallowed parameter is still dropped and logged.
+
+	[ Enhancements ]
+	- The minimum Perl version is now 5.26, which is what the dependencies
+	  (e.g. Params::Validate::Strict) already required.
+	- Bugs are now tracked in GitHub Issues rather than RT.
+	- Added API SPECIFICATION sections to the POD for script_path(),
+	  script_dir(), host_name(), domain_name(), cgi_host_url(), is_mobile(),
+	  is_tablet(), protocol(), rootdir(), root_dir(), documentroot(),
+	  get_cookie(), messages() and messages_as_string().
+
+	[ Tests ]
+	- Tests for PATCH, from both params() and status().
+	- t/taint.t now runs in taint mode under the harness.
+	- Author tests no longer fail on optional modules that aren't installed,
+	  or on test files that skip at compile time.
+	- Added a CodeQL4Perl static-analysis gate to CI.
 
 1.17	Wed Nov 11 11:26:40 AM EST 2026
 	[ Bug Fixes ]

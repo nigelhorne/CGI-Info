@@ -6,7 +6,7 @@ CGI-Info
 [![Coveralls Status](https://coveralls.io/repos/github/nigelhorne/CGI-Info/badge.svg?branch=master)](https://coveralls.io/github/nigelhorne/CGI-Info?branch=master)
 [![CPAN](https://img.shields.io/cpan/v/CGI-Info.svg)](http://search.cpan.org/~nhorne/CGI-Info/)
 ![GitHub Workflow Status](https://img.shields.io/github/actions/workflow/status/nigelhorne/cgi-info/test.yml?branch=master)
-![Perl Version](https://img.shields.io/badge/perl-5.10+-blue)
+![Perl Version](https://img.shields.io/badge/perl-5.26+-blue)
 [![Security Policy](https://img.shields.io/badge/security-policy-blue.svg)](SECURITY.md)
 <!-- [![Travis Status](https://travis-ci.org/nigelhorne/CGI-Info.svg?branch=master)](https://travis-ci.org/nigelhorne/CGI-Info) -->
 [![Tweet](https://img.shields.io/twitter/url/http/shields.io.svg?style=social)](https://x.com/intent/tweet?text=Information+about+the+CGI+Environment+#perl+#CGI&url=https://github.com/nigelhorne/cgi-info&via=nigelhorne)
@@ -17,7 +17,7 @@ CGI::Info - Information about the CGI environment
 
 ## Version
 
-Version 1.17
+Version 1.18
 
 ## Synopsis
 
@@ -318,6 +318,25 @@ Finds the full path name of the script.
     }
 ```
 
+#### Api Specification
+
+##### Input
+
+None.
+
+##### Output
+
+The absolute path of the script, taken from `SCRIPT_FILENAME`, else built
+from `DOCUMENT_ROOT` and `SCRIPT_NAME`, else from `$0`.
+The value is cached in the object.
+
+```perl
+{
+  type => 'string',
+  min => 1,
+}
+```
+
 ### Script\_Dir
 
 Returns the file system directory containing the script.
@@ -332,6 +351,25 @@ Returns the file system directory containing the script.
 
     # or
     use lib CGI::Info::script_dir() . '../lib';
+```
+
+#### Api Specification
+
+##### Input
+
+None.  Can be called as a class method, in which case a temporary
+object is created.
+
+##### Output
+
+The directory part of script\_path(), without a trailing separator.
+If script\_path() contains no directory separator it is returned unchanged.
+
+```perl
+{
+  type => 'string',
+  min => 1,
+}
 ```
 
 ### Host\_Name
@@ -355,6 +393,26 @@ There is a good chance that this will be domain\_name() prepended with either
     print "Thank you for visiting our <A HREF=\"$protocol://$host_name\">Website!</A>";
 ```
 
+#### Api Specification
+
+##### Input
+
+None.
+
+##### Output
+
+The host name, without any `http://` or `https://` prefix, taken from
+`HTTP_HOST`, `SERVER_NAME` or `SSL_TLS_SNI`, falling back to
+[Sys::Hostname](https://metacpan.org/pod/Sys%3A%3AHostname).  Trailing dots are removed.
+Logs a warning if no name can be determined.
+
+```perl
+{
+  type => 'string',
+  min => 1,
+}
+```
+
 ### Domain\_Name
 
 Domain\_name is the name of the controlling domain for this website.
@@ -362,9 +420,46 @@ Usually it will be similar to host\_name, but will lack the http:// or www prefi
 
 Can be called as a class method.
 
+#### Api Specification
+
+##### Input
+
+None.  Can be called as a class method.
+
+##### Output
+
+host\_name() with any leading `www.` removed, or undef if the host name
+can't be determined.  The value is cached in the object.
+
+```perl
+{
+  type => 'string',
+  min => 1,
+  optional => 1,
+}
+```
+
 ### Cgi\_Host\_Url
 
 Return the URL of the machine running the CGI script.
+
+#### Api Specification
+
+##### Input
+
+None.
+
+##### Output
+
+The URL of the host running the script, always starting with `http://`
+or `https://` (the scheme comes from protocol(), defaulting to `http`).
+
+```perl
+{
+  type => 'string',
+  matches => qr{^https?://},
+}
+```
 
 ### Params
 
@@ -617,7 +712,7 @@ When undef is returned, ["status($status)"](#status-status) gives the reason:
 
 - 200 - no parameters were given
 - 403 - the WAF blocked the request, or an XML body contained a DOCTYPE/ENTITY declaration (unless `allow_dtd` is set)
-- 405 - the request method was OPTIONS
+- 405 - the request method was OPTIONS, DELETE or PATCH
 - 411 - a POST arrived without a valid CONTENT\_LENGTH
 - 413 - a request-complexity limit was exceeded
 - 422 - a parameter failed its `allow` rule (the parameter is dropped; the others are still returned)
@@ -690,9 +785,48 @@ All tablets are mobile, but not all mobile devices are tablets.
 
 Can be overridden by the IS\_MOBILE environment setting
 
+#### Api Specification
+
+##### Input
+
+None.
+
+##### Output
+
+1 if the client is a mobile device (including tablets), otherwise 0.
+If the `IS_MOBILE` environment variable is true, its value is returned
+unchanged.
+Checked, in order: `HTTP_SEC_CH_UA_MOBILE` equal to `?1`,
+`HTTP_X_WAP_PROFILE`, the User-Agent, the cache (if one was given), and
+[HTTP::BrowserDetect](https://metacpan.org/pod/HTTP%3A%3ABrowserDetect) (if installed).
+Returns 0 when there is no User-Agent.
+
+```perl
+{
+  type => 'boolean',
+}
+```
+
 ### Is\_Tablet
 
 Returns a boolean if the website is being viewed on a tablet such as an iPad.
+
+#### Api Specification
+
+##### Input
+
+None.
+
+##### Output
+
+1 if the User-Agent contains `iPad` or `TabletPC` as a whole word,
+otherwise 0.  The value is cached in the object.
+
+```perl
+{
+  type => 'boolean',
+}
+```
 
 ### As\_String
 
@@ -730,6 +864,28 @@ my $raw_string = $info->as_string({ raw => 1 });
 
 Returns the connection protocol, presumably 'http' or 'https', or undef if
 it can't be determined.
+
+#### Api Specification
+
+##### Input
+
+None.  Can be called as a class method.
+
+##### Output
+
+The URI scheme from `SCRIPT_URI`; else `http` if `SERVER_PROTOCOL` starts
+with `HTTP/`; else the scheme for `SERVER_PORT` (`http` for port 80,
+`https` for port 443); else undef.
+When called on an object the result, including undef, is cached.
+Logs a warning if the protocol can't be determined while `REMOTE_ADDR` is set.
+
+```perl
+{
+  type => 'string',
+  matches => qr/^[a-zA-Z][a-zA-Z0-9+\-.]*$/,
+  optional => 1,
+}
+```
 
 ### Tmpdir
 
@@ -796,13 +952,64 @@ This can be run as a class or object method.
     print CGI::Info->rootdir();
 ```
 
+#### Api Specification
+
+##### Input
+
+None.  Can be called as a class or object method.
+
+##### Output
+
+`C_DOCUMENT_ROOT` if it is a directory, else `DOCUMENT_ROOT` if it is a
+directory, else a directory derived from `$0` (the part before any
+`cgi-bin` component, or the script's own directory).
+Returns the empty string if `$0` is empty.
+
+```perl
+{
+  type => 'string',
+}
+```
+
 ### Root\_Dir
 
 Synonym of rootdir(), for compatibility with [CHI](https://metacpan.org/pod/CHI).
 
+#### Api Specification
+
+##### Input
+
+As rootdir().
+
+##### Output
+
+As rootdir().
+
+```perl
+{
+  type => 'string',
+}
+```
+
 ### Documentroot
 
 Synonym of rootdir(), for compatibility with Apache.
+
+#### Api Specification
+
+##### Input
+
+As rootdir().
+
+##### Output
+
+As rootdir().
+
+```perl
+{
+  type => 'string',
+}
+```
 
 ### Logdir($Dir)
 
@@ -1056,6 +1263,24 @@ my $address = $i->get_cookie('address');
 print "Your address is $address\n";
 ```
 
+#### Api Specification
+
+##### Input
+
+As cookie().
+
+##### Output
+
+As cookie(): the cookie's value, or undef if it isn't in the jar.
+Croaks if no cookie name is given.
+
+```perl
+{
+  type => 'string',
+  optional => 1,
+}
+```
+
 ### Cookie
 
 Returns a cookie's value, or undef if no name is given, or the requested
@@ -1130,8 +1355,8 @@ Croaks `status must be an integer` if a non-integer is given.
 
 ##### Output
 
-The status that was set or, if none has been set, 405 for OPTIONS and DELETE
-requests, 411 for a POST without CONTENT\_LENGTH, otherwise 200.
+The status that was set or, if none has been set, 405 for OPTIONS, DELETE and
+PATCH requests, 411 for a POST without CONTENT\_LENGTH, otherwise 200.
 
 ```perl
 {
@@ -1153,9 +1378,45 @@ if(my $w = $info->messages()) {
 print STDERR join(';', @messages), "\n";
 ```
 
+#### Api Specification
+
+##### Input
+
+None.
+
+##### Output
+
+A reference to the array of messages logged by the object, oldest first,
+each a hash with `level` and `message` keys; or undef if nothing has
+been logged.  Messages are recorded whether or not a logger is set.
+
+```perl
+{
+  type => 'arrayref',
+  optional => 1,
+}
+```
+
 ### Messages\_as\_String
 
 Returns the messages of that the object has generated as a string.
+
+#### Api Specification
+
+##### Input
+
+None.
+
+##### Output
+
+The text of every message joined with `'; '`, or the empty string if
+nothing has been logged.
+
+```perl
+{
+  type => 'string',
+}
+```
 
 ### Cache($Cache)
 
@@ -1270,9 +1531,8 @@ things to happen.
 
 This module is provided as-is without any warranty.
 
-Please report any bugs or feature requests to `bug-cgi-info at rt.cpan.org`,
-or through the web interface at
-[http://rt.cpan.org/NoAuth/ReportBug.html?Queue=CGI-Info](http://rt.cpan.org/NoAuth/ReportBug.html?Queue=CGI-Info).
+Please report any bugs or feature requests through the GitHub issue tracker at
+[https://github.com/nigelhorne/CGI-Info/issues](https://github.com/nigelhorne/CGI-Info/issues).
 I will be notified, and then you'll
 automatically be notified of progress on your bug as I make changes.
 
@@ -1288,17 +1548,13 @@ You can also look for information at:
 
     [https://metacpan.org/dist/CGI-Info](https://metacpan.org/dist/CGI-Info)
 
-- RT: CPAN's request tracker
+- GitHub issue tracker
 
-    [https://rt.cpan.org/NoAuth/Bugs.html?Dist=CGI-Info](https://rt.cpan.org/NoAuth/Bugs.html?Dist=CGI-Info)
+    [https://github.com/nigelhorne/CGI-Info/issues](https://github.com/nigelhorne/CGI-Info/issues)
 
 - CPAN Testers' Matrix
 
     [http://matrix.cpantesters.org/?dist=CGI-Info](http://matrix.cpantesters.org/?dist=CGI-Info)
-
-- CPAN Testers Dependencies
-
-    [http://deps.cpantesters.org/?module=CGI::Info](http://deps.cpantesters.org/?module=CGI::Info)
 
 ## Formal Specification
 

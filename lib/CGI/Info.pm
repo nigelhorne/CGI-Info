@@ -4,7 +4,7 @@ use warnings;
 use strict;
 use autodie qw(:all);
 
-use 5.010;	# Minimum version for features used here
+use 5.026;	# Dependencies (e.g. Params::Validate::Strict) require 5.26
 
 # Core modules
 use boolean;
@@ -40,6 +40,7 @@ Readonly my $DTD_WARNING_MAX_KEYS => 100;		# Request paths tracked by that limit
 Readonly my @COMPLEXITY_LIMITS      => qw(max_body_size max_params max_parts max_part_headers max_nesting_depth);
 Readonly my $CACHE_TTL_ROBOT         => '1 day';	# TTL for robot-detection cache entries
 Readonly my $CACHE_TTL_SEARCH        => '1 day';	# TTL for search-engine cache entries
+Readonly my $METHOD_NOT_ALLOWED_RE  => qr/^(?:OPTIONS|DELETE|PATCH)$/;	# Methods answered with 405
 
 # Compiled once at module-load time: replaces the 29-element @crawler_lists array
 # that was re-allocated on every is_robot() call.  Building the alternation with
@@ -97,11 +98,11 @@ CGI::Info - Information about the CGI environment
 
 =head1 VERSION
 
-Version 1.17
+Version 1.18
 
 =cut
 
-our $VERSION = '1.17';
+our $VERSION = '1.18';
 
 =head1 SYNOPSIS
 
@@ -558,6 +559,24 @@ Finds the full path name of the script.
 		# $etag = Digest::MD5::md5_hex($html);
 		printf "ETag: \"%x\"\n", $statb[9];
 	}
+
+=head3 API SPECIFICATION
+
+=head4 INPUT
+
+None.
+
+=head4 OUTPUT
+
+The absolute path of the script, taken from C<SCRIPT_FILENAME>, else built
+from C<DOCUMENT_ROOT> and C<SCRIPT_NAME>, else from C<$0>.
+The value is cached in the object.
+
+  {
+    type => 'string',
+    min => 1,
+  }
+
 =cut
 
 sub script_path {
@@ -582,6 +601,23 @@ Returns the file system directory containing the script.
 
 	# or
 	use lib CGI::Info::script_dir() . '../lib';
+
+=head3 API SPECIFICATION
+
+=head4 INPUT
+
+None.  Can be called as a class method, in which case a temporary
+object is created.
+
+=head4 OUTPUT
+
+The directory part of script_path(), without a trailing separator.
+If script_path() contains no directory separator it is returned unchanged.
+
+  {
+    type => 'string',
+    min => 1,
+  }
 
 =cut
 
@@ -620,6 +656,24 @@ There is a good chance that this will be domain_name() prepended with either
 	my $protocol = $info->protocol();
 	# ...
 	print "Thank you for visiting our <A HREF=\"$protocol://$host_name\">Website!</A>";
+
+=head3 API SPECIFICATION
+
+=head4 INPUT
+
+None.
+
+=head4 OUTPUT
+
+The host name, without any C<http://> or C<https://> prefix, taken from
+C<HTTP_HOST>, C<SERVER_NAME> or C<SSL_TLS_SNI>, falling back to
+L<Sys::Hostname>.  Trailing dots are removed.
+Logs a warning if no name can be determined.
+
+  {
+    type => 'string',
+    min => 1,
+  }
 
 =cut
 
@@ -682,6 +736,23 @@ Usually it will be similar to host_name, but will lack the http:// or www prefix
 
 Can be called as a class method.
 
+=head3 API SPECIFICATION
+
+=head4 INPUT
+
+None.  Can be called as a class method.
+
+=head4 OUTPUT
+
+host_name() with any leading C<www.> removed, or undef if the host name
+can't be determined.  The value is cached in the object.
+
+  {
+    type => 'string',
+    min => 1,
+    optional => 1,
+  }
+
 =cut
 
 sub domain_name {
@@ -704,6 +775,22 @@ sub domain_name {
 =head2 cgi_host_url
 
 Return the URL of the machine running the CGI script.
+
+=head3 API SPECIFICATION
+
+=head4 INPUT
+
+None.
+
+=head4 OUTPUT
+
+The URL of the host running the script, always starting with C<http://>
+or C<https://> (the scheme comes from protocol(), defaulting to C<http>).
+
+  {
+    type => 'string',
+    matches => qr{^https?://},
+  }
 
 =cut
 
@@ -962,7 +1049,7 @@ When undef is returned, L</status($status)> gives the reason:
 
 =item * 403 - the WAF blocked the request, or an XML body contained a DOCTYPE/ENTITY declaration (unless C<allow_dtd> is set)
 
-=item * 405 - the request method was OPTIONS
+=item * 405 - the request method was OPTIONS, DELETE or PATCH
 
 =item * 411 - a POST arrived without a valid CONTENT_LENGTH
 
@@ -1501,7 +1588,7 @@ sub params {
 				warning => "POST: Invalid or unsupported content type: $content_type: $buffer",
 			});
 		}
-	} elsif ($ENV{'REQUEST_METHOD'} =~ /^(?:OPTIONS|DELETE|PATCH)$/) {
+	} elsif ($ENV{'REQUEST_METHOD'} =~ $METHOD_NOT_ALLOWED_RE) {
 		# Not allowed
 		$self->{status} = 405;
 		return;
@@ -1685,7 +1772,7 @@ sub params {
 
 			if(my $agent = $ENV{'HTTP_USER_AGENT'}) {
 			# Bounded lazy .{1,500}? separates SQL keyword pairs without catastrophic backtracking.
-			# Possessive .++ would consume the trailing anchor — never match. Unbounded .+ risks ReDoS.
+			# Possessive .++ would consume the trailing anchor -- never match. Unbounded .+ risks ReDoS.
 			if(($agent =~ /\bSELECT\b.{1,500}?\bAND\b/i) || ($agent =~ /\bORDER\s+BY\b/i) || ($agent =~ /\bOR\s+NOT\b/i) || ($agent =~ /\bAND\b\s+\d+=\d+/) || ($agent =~ /\bTHEN\b.{1,300}?\bELSE\b.{1,300}?\bEND\b/i) || ($agent =~ /\bAND\b.{1,500}?\bSELECT\b/i) || ($agent =~ /\sAND\s.{1,500}?\sAND\s/)) {
 					$self->status(403);
 					if($ENV{'REMOTE_ADDR'}) {
@@ -1698,11 +1785,11 @@ sub params {
 			}
 
 			# XSS detection using [^>]+ instead of .+ or .++ :
-			#   - [^>]+ stops naturally at '>' — no backtracking, no ReDoS.
+			#   - [^>]+ stops naturally at '>' -- no backtracking, no ReDoS.
 			#   - [^>] also matches '\n', so multi-line payloads like
 			#     "<img\nsrc=x\nonerror=alert(1)>" are caught without /s.
-			#   - Replaces both the old [^\n]+ (stopped at newline — bypass)
-			#     and the broken .++ (possessive consumed '>' — never matched).
+			#   - Replaces both the old [^\n]+ (stopped at newline -- bypass)
+			#     and the broken .++ (possessive consumed '>' -- never matched).
 			if(($value =~ /(?:%3C|<)(?:%2F|\/)*[a-z0-9%]+(?:%3E|>)/ix) ||
 			   ($value =~ /(?:%3C|<)[^>]+(?:%3E|>)/i) ||
 			   ($orig_value =~ /(?:%3C|<)(?:%2F|\/)*[a-z0-9%]+(?:%3E|>)/ix) ||
@@ -1712,7 +1799,7 @@ sub params {
 				return;
 			}
 
-			# Block javascript: URI scheme — no angle brackets, but still executes
+			# Block javascript: URI scheme -- no angle brackets, but still executes
 			# script when used in href or src attributes.
 			if($orig_value =~ /\bjavascript\s*:/i) {
 				$self->status(403);
@@ -2001,7 +2088,7 @@ sub _multipart_data :Protected {
 
 # Robust filename generation (preventing overwriting).
 # Previously used "! -e $rc" which checked existence in the CURRENT WORKING
-# DIRECTORY, not the upload directory — a logic bug and a TOCTOU race.
+# DIRECTORY, not the upload directory -- a logic bug and a TOCTOU race.
 # Now checks in the actual upload directory and caps iterations to avoid
 # an infinite loop if the directory fills up.
 sub _create_file_name :Protected {
@@ -2047,6 +2134,26 @@ All tablets are mobile, but not all mobile devices are tablets.
 
 Can be overridden by the IS_MOBILE environment setting
 
+=head3 API SPECIFICATION
+
+=head4 INPUT
+
+None.
+
+=head4 OUTPUT
+
+1 if the client is a mobile device (including tablets), otherwise 0.
+If the C<IS_MOBILE> environment variable is true, its value is returned
+unchanged.
+Checked, in order: C<HTTP_SEC_CH_UA_MOBILE> equal to C<?1>,
+C<HTTP_X_WAP_PROFILE>, the User-Agent, the cache (if one was given), and
+L<HTTP::BrowserDetect> (if installed).
+Returns 0 when there is no User-Agent.
+
+  {
+    type => 'boolean',
+  }
+
 =cut
 
 sub is_mobile {
@@ -2076,7 +2183,7 @@ sub is_mobile {
 	}
 
 	if(my $agent = $ENV{'HTTP_USER_AGENT'}) {
-		# Was '.+(Android|iPhone).+' — .+ before and after adds no useful
+		# Was '.+(Android|iPhone).+' -- .+ before and after adds no useful
 		# constraint but causes ReDoS on long UAs without those tokens.
 		if($agent =~ /\b(?:Android|iPhone)\b/) {
 			$self->{is_mobile} = 1;
@@ -2122,6 +2229,21 @@ sub is_mobile {
 
 Returns a boolean if the website is being viewed on a tablet such as an iPad.
 
+=head3 API SPECIFICATION
+
+=head4 INPUT
+
+None.
+
+=head4 OUTPUT
+
+1 if the User-Agent contains C<iPad> or C<TabletPC> as a whole word,
+otherwise 0.  The value is cached in the object.
+
+  {
+    type => 'boolean',
+  }
+
 =cut
 
 sub is_tablet {
@@ -2131,7 +2253,7 @@ sub is_tablet {
 		return $self->{is_tablet};
 	}
 
-	# Was '.+(iPad|TabletPC).+' — same ReDoS risk as the mobile pattern above.
+	# Was '.+(iPad|TabletPC).+' -- same ReDoS risk as the mobile pattern above.
 	if($ENV{'HTTP_USER_AGENT'} && ($ENV{'HTTP_USER_AGENT'} =~ /\b(?:iPad|TabletPC)\b/)) {
 		# TODO: add others when I see some nice user_agents
 		$self->{is_tablet} = 1;
@@ -2217,6 +2339,26 @@ sub as_string
 Returns the connection protocol, presumably 'http' or 'https', or undef if
 it can't be determined.
 
+=head3 API SPECIFICATION
+
+=head4 INPUT
+
+None.  Can be called as a class method.
+
+=head4 OUTPUT
+
+The URI scheme from C<SCRIPT_URI>; else C<http> if C<SERVER_PROTOCOL> starts
+with C<HTTP/>; else the scheme for C<SERVER_PORT> (C<http> for port 80,
+C<https> for port 443); else undef.
+When called on an object the result, including undef, is cached.
+Logs a warning if the protocol can't be determined while C<REMOTE_ADDR> is set.
+
+  {
+    type => 'string',
+    matches => qr/^[a-zA-Z][a-zA-Z0-9+\-.]*$/,
+    optional => 1,
+  }
+
 =cut
 
 sub protocol {
@@ -2227,7 +2369,7 @@ sub protocol {
 	# Guard with ref() because protocol() may be called as a class method.
 	return $self->{'protocol'} if ref($self) && exists $self->{'protocol'};
 
-	# RFC 3986 §3.1: scheme = ALPHA *( ALPHA / DIGIT / "+" / "-" / "." )
+	# RFC 3986 section 3.1: scheme = ALPHA *( ALPHA / DIGIT / "+" / "-" / "." )
 	# Character-class [^:]+ avoids the O(n) backtracking of the former (.+)://
 	my $result;
 	if($ENV{'SCRIPT_URI'} && ($ENV{'SCRIPT_URI'} =~ /^([a-zA-Z][a-zA-Z0-9+\-.]*):\/\//)) {
@@ -2242,7 +2384,7 @@ sub protocol {
 				# e.g. NetBSD and OpenBSD
 				$result = 'http';
 			}
-			# else: unrecognised service name — $result stays undef
+			# else: unrecognised service name -- $result stays undef
 		} elsif($port == 80) {
 			# e.g. Solaris
 			$result = 'http';
@@ -2546,6 +2688,23 @@ This can be run as a class or object method.
 
 	print CGI::Info->rootdir();
 
+=head3 API SPECIFICATION
+
+=head4 INPUT
+
+None.  Can be called as a class or object method.
+
+=head4 OUTPUT
+
+C<C_DOCUMENT_ROOT> if it is a directory, else C<DOCUMENT_ROOT> if it is a
+directory, else a directory derived from C<$0> (the part before any
+C<cgi-bin> component, or the script's own directory).
+Returns the empty string if C<$0> is empty.
+
+  {
+    type => 'string',
+  }
+
 =cut
 
 sub rootdir {
@@ -2584,6 +2743,20 @@ sub rootdir {
 
 Synonym of rootdir(), for compatibility with L<CHI>.
 
+=head3 API SPECIFICATION
+
+=head4 INPUT
+
+As rootdir().
+
+=head4 OUTPUT
+
+As rootdir().
+
+  {
+    type => 'string',
+  }
+
 =cut
 
 sub root_dir
@@ -2599,6 +2772,20 @@ sub root_dir
 =head2 documentroot
 
 Synonym of rootdir(), for compatibility with Apache.
+
+=head3 API SPECIFICATION
+
+=head4 INPUT
+
+As rootdir().
+
+=head4 OUTPUT
+
+As rootdir().
+
+  {
+    type => 'string',
+  }
 
 =cut
 
@@ -2733,8 +2920,8 @@ sub is_robot {
 
 	# SQL injection check MUST run before is_ai(): a WAF block must never be
 	# bypassed just because the UA also identifies itself as an AI crawler.
-	# See also params() — patterns here MUST stay in sync with those in params().
-	# Bounded-lazy .{1,N}? replaces unbounded .+ to prevent O(n²/n³) backtracking
+	# See also params() -- patterns here MUST stay in sync with those in params().
+	# Bounded-lazy .{1,N}? replaces unbounded .+ to prevent O(n^2/n^3) backtracking
 	# on long UAs that contain SQL keywords but not the complete injection sequence.
 	# \b word boundaries prevent false positives on tokens like "SELECTFOO".
 	if(($agent =~ /\bSELECT\b.{1,500}?\bAND\b/i)         ||
@@ -2760,7 +2947,7 @@ sub is_robot {
 	if($self->is_ai()) {
 		return $self->{is_robot} = 1;
 	}
-	# '.+bot' was replaced with '\bbot\b' — the leading .+ caused catastrophic
+	# '.+bot' was replaced with '\bbot\b' -- the leading .+ caused catastrophic
 	# backtracking on long UAs that contain no 'bot' substring.
 	if($agent =~ /\bbot\b|axios\/1\.6\.7|bidswitchbot|bytespider|ClaudeBot|Clickagy\.Intelligence\.Bot|msnptc|CriteoBot|is_archiver|backstreet|fuzz faster|linkfluence\.com|spider|scoutjet|gingersoftware|heritrix|dodnetdotcom|yandex|nutch|ezooms|plukkie|nova\.6scan\.com|Twitterbot|adscanner|Go-http-client|python-requests|Mediatoolkitbot|NetcraftSurveyAgent|Expanse|serpstatbot|DreamHost SiteMonitor|techiaith\.cymru|trendictionbot|ias_crawler|WPsec|Yak\/1\.0|ZoominfoBot/i) {
 		$self->{is_robot} = 1;
@@ -3175,6 +3362,22 @@ Deprecated - use cookie() instead.
     my $address = $i->get_cookie('address');
     print "Your address is $address\n";
 
+=head3 API SPECIFICATION
+
+=head4 INPUT
+
+As cookie().
+
+=head4 OUTPUT
+
+As cookie(): the cookie's value, or undef if it isn't in the jar.
+Croaks if no cookie name is given.
+
+  {
+    type => 'string',
+    optional => 1,
+  }
+
 =cut
 
 sub get_cookie {
@@ -3300,8 +3503,8 @@ Croaks C<status must be an integer> if a non-integer is given.
 
 =head4 OUTPUT
 
-The status that was set or, if none has been set, 405 for OPTIONS and DELETE
-requests, 411 for a POST without CONTENT_LENGTH, otherwise 200.
+The status that was set or, if none has been set, 405 for OPTIONS, DELETE and
+PATCH requests, 411 for a POST without CONTENT_LENGTH, otherwise 200.
 
   {
     type => 'integer',
@@ -3329,7 +3532,7 @@ sub status
 	unless (defined $self->{status}) {
 		my $method = $ENV{'REQUEST_METHOD'};
 
-		return 405 if $method && ($method eq 'OPTIONS' || $method eq 'DELETE');
+		return 405 if $method && ($method =~ $METHOD_NOT_ALLOWED_RE);
 		return 411 if $method && ($method eq 'POST' && !defined $ENV{'CONTENT_LENGTH'});
 
 		return 200;
@@ -3352,6 +3555,23 @@ Returns the messages that the object has generated as a ref to an array of hashe
     }
     print STDERR join(';', @messages), "\n";
 
+=head3 API SPECIFICATION
+
+=head4 INPUT
+
+None.
+
+=head4 OUTPUT
+
+A reference to the array of messages logged by the object, oldest first,
+each a hash with C<level> and C<message> keys; or undef if nothing has
+been logged.  Messages are recorded whether or not a logger is set.
+
+  {
+    type => 'arrayref',
+    optional => 1,
+  }
+
 =cut
 
 sub messages
@@ -3364,6 +3584,21 @@ sub messages
 =head2	messages_as_string
 
 Returns the messages of that the object has generated as a string.
+
+=head3 API SPECIFICATION
+
+=head4 INPUT
+
+None.
+
+=head4 OUTPUT
+
+The text of every message joined with C<'; '>, or the empty string if
+nothing has been logged.
+
+  {
+    type => 'string',
+  }
 
 =cut
 
@@ -3647,9 +3882,8 @@ L<https://github.com/nigelhorne/CGI-Info>
 
 This module is provided as-is without any warranty.
 
-Please report any bugs or feature requests to C<bug-cgi-info at rt.cpan.org>,
-or through the web interface at
-L<http://rt.cpan.org/NoAuth/ReportBug.html?Queue=CGI-Info>.
+Please report any bugs or feature requests through the GitHub issue tracker at
+L<https://github.com/nigelhorne/CGI-Info/issues>.
 I will be notified, and then you'll
 automatically be notified of progress on your bug as I make changes.
 
@@ -3665,17 +3899,13 @@ You can also look for information at:
 
 L<https://metacpan.org/dist/CGI-Info>
 
-=item * RT: CPAN's request tracker
+=item * GitHub issue tracker
 
-L<https://rt.cpan.org/NoAuth/Bugs.html?Dist=CGI-Info>
+L<https://github.com/nigelhorne/CGI-Info/issues>
 
 =item * CPAN Testers' Matrix
 
 L<http://matrix.cpantesters.org/?dist=CGI-Info>
-
-=item * CPAN Testers Dependencies
-
-L<http://deps.cpantesters.org/?module=CGI::Info>
 
 =back
 
