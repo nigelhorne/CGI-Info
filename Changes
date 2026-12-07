@@ -1,6 +1,6 @@
 Revision history for CGI-Info
 
-1.18
+1.18	Mon Dec  7 02:33:01 PM EST 2026
 	[ Bug Fixes ]
 	- A PATCH request now gets HTTP status 405 (Method Not Allowed), as
 	  OPTIONS and DELETE do, rather than 501 (Not Implemented).  status()
