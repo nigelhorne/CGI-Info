@@ -101,3 +101,17 @@ TimpiBot
 YouBot
 anthropic
 externalagent
+Bing
+Lingua
+Mojolicious
+Starman
+TODOs
+TabletPC
+definedness
+entrancy
+getaddrinfo
+getnameinfo
+md
+mitchellkrogza
+psgi
+validator

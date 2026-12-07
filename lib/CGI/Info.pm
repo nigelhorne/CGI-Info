@@ -6,13 +6,60 @@ use autodie qw(:all);
 
 use 5.026;	# Dependencies (e.g. Params::Validate::Strict) require 5.26
 
+# TODO: post-1.18 roadmap, from the 1.18 release audit and gap analysis.
+# Features:
+# TODO: A charset option (e.g. decode => 'UTF-8') so that URL-encoded,
+#	multipart and JSON values are all returned as characters, with a 400
+#	for invalid encoding.  Today only JSON bodies are decoded (see params()).
+# TODO: A PSGI/Plack constructor (CGI::Info->from_psgi($env)) that doesn't
+#	read %ENV and STDIN, for Starman/Mojolicious; the package-level
+#	$stdin_data cache is a hazard in persistent servers.
+# TODO: Verify crawlers against the IP-range JSON that Google and Bing
+#	publish, and add a timeout to the DNS lookups in _verified_hostname().
+# TODO: Keep the bad-bot list as versioned data rather than an inline regex
+#	(see the TODO in is_robot() about the mitchellkrogza list).
+# TODO: Use Sec-CH-UA client hints for platform and mobile detection before
+#	User-Agent sniffing; is_tablet() only knows iPad and TabletPC.
+# TODO: Uploads: write to a temporary file and rename when complete, per-file
+#	size limits, content-type sniffing, and multipart text/plain parts
+#	(see the TODOs in params() and _multipart_data()).
+# TODO: Translatable warning and error messages (a message catalogue,
+#	perhaps shared with CGI::Lingua).
+# Technical debt:
+# TODO: Split this file: the WAF, client detection and body parsing as
+#	internal modules, with one shared set of SQL-injection patterns (params()
+#	and is_robot() keep copies that "must stay in sync").
+# TODO: Replace the in_param/allow re-entrancy juggling in param() with
+#	explicit scoped state.
+# TODO: Deprecate AUTOLOAD delegation to param(), or make it opt-in.
+# TODO: The logger check on the normal path of new() can't fail, because
+#	Object::Configure always installs a Log::Abstraction logger first;
+#	validate the caller's logger before configure(), or remove the check.
+# TODO: IS_MOBILE=0 with a tablet User-Agent gives is_mobile() 0 but
+#	is_tablet() 1, breaking "all tablets are mobile".
+# TODO: _multipart_data() and the command-line path of params() still test
+#	$stdin_data for truth, not definedness, unlike _read_body().
+# Tests:
+# TODO: Raise condition coverage (73.5% at 1.18) to 80% or more, mainly with
+#	table-driven tests for each WAF pattern in params() and is_robot().
+# TODO: Run the CHI and HTTP::BrowserDetect paths in CI without the optional
+#	modules, using mocks, and cover the Windows branches of rootdir() and
+#	script_dir().
+# Release and packaging:
+# TODO: Decide whether Log::Abstraction 0.42 is the minimum; it doesn't
+#	install on Windows with Perl 5.42 yet.
+# TODO: Fix the CI dependency installs on Windows (Test::Carp and
+#	Test::Compile on 5.40).
+# TODO: README.md is maintained by hand and lacks most API SPECIFICATION
+#	sections; generate it from the POD.
+
 # Core modules
 use boolean;
 use Carp;
 use Cwd ();
 use Readonly;
 use Scalar::Util;
-use Socket;	# AF_INET constant
+use Socket ();	# getaddrinfo() and getnameinfo(), called fully qualified
 
 # CPAN modules
 use Object::Configure 0.19;
@@ -41,6 +88,10 @@ Readonly my @COMPLEXITY_LIMITS      => qw(max_body_size max_params max_parts max
 Readonly my $CACHE_TTL_ROBOT         => '1 day';	# TTL for robot-detection cache entries
 Readonly my $CACHE_TTL_SEARCH        => '1 day';	# TTL for search-engine cache entries
 Readonly my $METHOD_NOT_ALLOWED_RE  => qr/^(?:OPTIONS|DELETE|PATCH)$/;	# Methods answered with 405
+# Domains whose forward-confirmed reverse DNS identifies a search engine
+# crawler.  Anchored to the end of the name, so that a PTR record such as
+# google.attacker.example doesn't match.
+Readonly my $SEARCH_ENGINE_HOST_RE => qr/\.(?:googlebot\.com|google\.com|search\.msn\.com|crawl\.amazonbot\.amazon)\z/i;
 
 # Compiled once at module-load time: replaces the 29-element @crawler_lists array
 # that was re-allocated on every is_robot() call.  Building the alternation with
@@ -243,6 +294,9 @@ It is a constructor, configuration file or environment
 The maximum file size in bytes you can upload.
 Use C<-1> for no limit.
 The default is 512 KB (524288 bytes).
+It also caps every POST body, whatever C<max_body_size> says: a
+C<max_body_size> larger than C<max_upload_size>, or C<-1>, has no effect
+unless C<max_upload_size> is raised too.
 
 =item * C<max_body_size>
 
@@ -824,6 +878,17 @@ Returns undef if the parameters can't be determined or if none were given.
 If an argument is given twice or more, then the values are put in a comma
 separated string.
 
+Character encoding: values are not decoded to Perl characters, except in a
+JSON body.  A URL-encoded or multipart value is returned as the octets that
+were sent, after C<%XX> and C<+> decoding, so C<%C3%A9> (UTF-8 for
+e-acute) is a string of length 2, and invalid UTF-8 is passed through
+unchanged.  A JSON body is decoded by L<JSON::MaybeXS>, so the same text
+sent as JSON is a string of length 1 with the UTF-8 flag on.
+C<allow> rules are matched against these values, so a rule such as
+C<qr/^\w+$/> rejects UTF-8 octets that aren't ASCII.  Decode the values
+yourself, for example with C<Encode::decode('UTF-8', $value)>, if you need
+characters.
+
 The returned hash value can be passed into L<CGI::Untaint>.
 
 Takes the optional parameters allow, logger and upload_dir.
@@ -1047,6 +1112,8 @@ When undef is returned, L</status($status)> gives the reason:
 
 =item * 200 - no parameters were given
 
+=item * 400 - the POST body was shorter than C<CONTENT_LENGTH>, or a JSON body couldn't be parsed or wasn't a JSON object
+
 =item * 403 - the WAF blocked the request, or an XML body contained a DOCTYPE/ENTITY declaration (unless C<allow_dtd> is set)
 
 =item * 405 - the request method was OPTIONS, DELETE or PATCH
@@ -1114,6 +1181,29 @@ sub _per_call_limits :Protected {
 	}
 
 	return \%limits;
+}
+
+# Return the POST body: the copy kept from an earlier object (STDIN can only
+# be read once), or else CONTENT_LENGTH bytes read from STDIN.
+# A body shorter than CONTENT_LENGTH means the client disconnected part way,
+# or something else read STDIN first.  The request is then refused with
+# status 400 rather than processed with only part of its data; undef is
+# returned and nothing is kept, so a later object doesn't see the partial
+# body either.
+sub _read_body :Protected {
+	my ($self, $content_length, $what) = @_;
+
+	return $stdin_data if(defined($stdin_data) && length($stdin_data));
+
+	my $buffer = '';
+	my $got = read(STDIN, $buffer, $content_length);
+	if($got != $content_length) {
+		$self->{status} = 400;
+		$self->_warn("$what failed: the body is shorter than CONTENT_LENGTH ($got of $content_length bytes)");
+		return;
+	}
+	$stdin_data = $buffer;
+	return $buffer;
 }
 
 # The effective raw-body limit.  max_body_size is optional so that existing
@@ -1353,6 +1443,7 @@ sub params {
 	delete $self->{paramref};
 	delete $self->{_limits_key};
 	delete $self->{_limit_exceeded};
+	delete $self->{_body_truncated};
 
 	my @pairs;
 	my $content_type = $ENV{'CONTENT_TYPE'};
@@ -1407,8 +1498,6 @@ sub params {
 		}
 		my $body_limit = $self->_body_limit();
 		if($self->_over_limit($content_length, $body_limit)) {
-			# TODO: Design a way to tell the caller to send HTTP
-			# status 413
 			$self->{status} = 413;
 			$self->_warn('Large upload prohibited');
 			return;
@@ -1425,15 +1514,8 @@ sub params {
 		}
 
 		if((!defined($content_type)) || ($content_type =~ /application\/x-www-form-urlencoded/)) {
-			my $buffer;
-			if($stdin_data) {
-				$buffer = $stdin_data;
-			} else {
-				if(read(STDIN, $buffer, $content_length) != $content_length) {
-					$self->_warn('POST failed: something else may have read STDIN');
-				}
-				$stdin_data = $buffer;
-			}
+			my $buffer = $self->_read_body($content_length, 'POST');
+			return unless(defined($buffer));
 			@pairs = split(/&/, $buffer);
 
 			# if($ENV{'QUERY_STRING'}) {
@@ -1508,20 +1590,11 @@ sub params {
 					length => $content_length,
 					boundary => $1
 				});
-				return if($self->{_limit_exceeded});
+				return if($self->{_limit_exceeded} || $self->{_body_truncated});
 			}
 		} elsif($content_type =~ m{^\s*(?:(?:text|application)/xml|application/[^/;\s]+\+xml)\s*(?:;.*)?$}i) {
-			my $buffer;
-			if($stdin_data) {
-				$buffer = $stdin_data;
-			} else {
-				if(read(STDIN, $buffer, $content_length) != $content_length) {
-					$self->_warn({
-						warning => 'XML failed: something else may have read STDIN'
-					});
-				}
-				$stdin_data = $buffer;
-			}
+			my $buffer = $self->_read_body($content_length, 'XML');
+			return unless(defined($buffer));
 
 			my $complexity = $self->_xml_complexity($buffer);
 			if(defined($complexity->{forbidden})) {
@@ -1553,36 +1626,23 @@ sub params {
 			# Not imported: see the comment in _find_paths
 			require JSON::MaybeXS;
 
-			my $buffer;
+			my $buffer = $self->_read_body($content_length, 'JSON');
+			return unless(defined($buffer));
 
-			if($stdin_data) {
-				$buffer = $stdin_data;
-			} else {
-				if(read(STDIN, $buffer, $content_length) != $content_length) {
-					$self->_warn({
-						warning => 'read failed: something else may have read STDIN'
-					});
-				}
-				$stdin_data = $buffer;
+			# The body is client-supplied: a parse error must give a 400, not
+			# an exception out of params()
+			my $paramref = eval { JSON::MaybeXS::decode_json($buffer) };
+			if(ref($paramref) ne 'HASH') {
+				$self->{status} = 400;
+				$self->_warn($@ ? "JSON body can't be parsed: $@" : 'JSON body is not an object');
+				return;
 			}
-			# JSON::Parse::assert_valid_json($buffer);
-			# my $paramref = JSON::Parse::parse_json($buffer);
-			my $paramref = JSON::MaybeXS::decode_json($buffer);
 			foreach my $key(keys(%{$paramref})) {
 				push @pairs, "$key=" . $paramref->{$key};
 			}
 		} else {
-			my $buffer;
-			if($stdin_data) {
-				$buffer = $stdin_data;
-			} else {
-				if(read(STDIN, $buffer, $content_length) != $content_length) {
-					$self->_warn({
-						warning => 'read failed: something else may have read STDIN'
-					});
-				}
-				$stdin_data = $buffer;
-			}
+			my $buffer = $self->_read_body($content_length, 'POST');
+			return unless(defined($buffer));
 
 			$self->_warn({
 				warning => "POST: Invalid or unsupported content type: $content_type: $buffer",
@@ -1666,6 +1726,7 @@ sub params {
 				} elsif(ref($schema) eq 'CODE') {
 					unless($schema->($key, $value, $self)) {
 						$self->_info("Block $key = $value");
+						$self->status(422);	# As for a regex or a rule set
 						next;
 					}
 				} else {
@@ -1909,17 +1970,17 @@ sub param {
 		return;
 	}
 
-	# Prevent deep recursion which can happen when a validation routine calls param()
-	my $allow;
-	if($self->{in_param} && $self->{allow}) {
-		$allow = delete $self->{allow};
-	}
-	$self->{in_param} = 1;
-
-	my $params = $self->params();
-
-	$self->{in_param} = 0;
-	$self->{allow} = $allow if($allow);
+	# Prevent deep recursion which can happen when a validation routine calls
+	# param(): a nested call runs without the allow list.  Both settings are
+	# localised, so they are restored even if a validator dies; otherwise a
+	# caller that caught the exception would be left with in_param set, and
+	# its next param() call would parse the request without the allow list.
+	my $params = do {
+		my $nested = $self->{in_param};
+		local $self->{in_param} = 1;
+		delete local $self->{allow} if($nested);
+		$self->params();
+	};
 
 	if($params) {
 		return Return::Set::set_return($params->{$field}, { type => 'string' });
@@ -1982,6 +2043,14 @@ sub _multipart_data :Protected {
 			last unless(defined($got) && ($got > 0));
 			$buffer .= $chunk;
 			$remaining -= $got;
+		}
+		if($remaining > 0) {
+			# As _read_body(): don't process, or keep, a truncated body
+			my $got = $total_bytes - $remaining;
+			$self->{status} = 400;
+			$self->{_body_truncated} = 1;
+			$self->_warn("multipart failed: the body is shorter than CONTENT_LENGTH ($got of $total_bytes bytes)");
+			return;
 		}
 		$buffer =~ s/\r//g;
 		$stdin_data = $buffer;
@@ -2132,7 +2201,8 @@ Returns a boolean if the website is being viewed on a mobile
 device such as a smartphone.
 All tablets are mobile, but not all mobile devices are tablets.
 
-Can be overridden by the IS_MOBILE environment setting
+Can be overridden by the IS_MOBILE environment setting:
+a true value forces "mobile", and C<0> or the empty string forces "not mobile".
 
 =head3 API SPECIFICATION
 
@@ -2143,8 +2213,8 @@ None.
 =head4 OUTPUT
 
 1 if the client is a mobile device (including tablets), otherwise 0.
-If the C<IS_MOBILE> environment variable is true, its value is returned
-unchanged.
+If the C<IS_MOBILE> environment variable is set, the result is 1 when it is
+true and 0 when it is C<0> or the empty string, and nothing else is checked.
 Checked, in order: C<HTTP_SEC_CH_UA_MOBILE> equal to C<?1>,
 C<HTTP_X_WAP_PROFILE>, the User-Agent, the cache (if one was given), and
 L<HTTP::BrowserDetect> (if installed).
@@ -2163,8 +2233,9 @@ sub is_mobile {
 		return $self->{is_mobile};
 	}
 
-	if($ENV{'IS_MOBILE'}) {
-		return $ENV{'IS_MOBILE'}
+	# Set IS_MOBILE to 0 or the empty string to force "not mobile"
+	if(defined(my $override = $ENV{'IS_MOBILE'})) {
+		return $override ? 1 : 0;
 	}
 
 	# Support Sec-CH-UA-Mobile
@@ -2894,7 +2965,9 @@ None.
 
 A true value if the client is a robot (including AI crawlers and clients
 whose User-Agent contains SQL injection), otherwise 0.
-Returns 0 when C<REMOTE_ADDR> or C<HTTP_USER_AGENT> is not set.
+When C<REMOTE_ADDR> or C<HTTP_USER_AGENT> is not set, returns 1 if
+is_ai() is true (for example because C<IS_AI> is set), otherwise 0,
+so that is_ai() always implies is_robot().
 When a SQL injection attempt is detected the status is also set to 403.
 
   {
@@ -2914,8 +2987,10 @@ sub is_robot {
 	my $remote = $ENV{'REMOTE_ADDR'};
 
 	unless($remote && $agent) {
-		# Probably not running in CGI - assume real person
-		return 0;
+		# Probably not running in CGI - assume real person, unless IS_AI
+		# says otherwise: is_ai implies is_robot.  There is no User-Agent
+		# to check for SQL injection, so calling is_ai() first is safe here.
+		return $self->is_ai() ? ($self->{is_robot} = 1) : 0;
 	}
 
 	# SQL injection check MUST run before is_ai(): a WAF block must never be
@@ -3035,7 +3110,18 @@ Is the visitor a search engine?
 	# allow the user to pick and choose something to display
     }
 
-Can be overridden by the IS_SEARCH_ENGINE environment setting
+Can be overridden by the IS_SEARCH_ENGINE environment setting:
+a true value forces "search engine", and C<0> or the empty string forces
+"not a search engine".
+
+When L<HTTP::BrowserDetect> can't be loaded, the client's address is looked
+up instead.  It counts as a search engine only if its reverse DNS name is in
+C<googlebot.com>, C<google.com> (other than Google's user proxies),
+C<search.msn.com> or C<crawl.amazonbot.amazon>, and that name resolves back
+to the same address (forward-confirmed reverse DNS), or if it is in one of
+Alibaba's crawler networks.
+IPv4 and IPv6 addresses are both supported.
+These lookups can be slow; give a C<cache> to avoid repeating them.
 
 =head3 API SPECIFICATION
 
@@ -3045,8 +3131,9 @@ None.
 
 =head4 OUTPUT
 
-A true value if the client is a search engine, otherwise 0.
-C<$ENV{IS_SEARCH_ENGINE}> overrides detection.
+1 if the client is a search engine, otherwise 0.
+When C<$ENV{IS_SEARCH_ENGINE}> is set, the result is 1 when it is true and 0
+when it is C<0> or the empty string, and nothing else is checked.
 Returns 0 when C<REMOTE_ADDR> or C<HTTP_USER_AGENT> is not set.
 
   {
@@ -3063,8 +3150,9 @@ sub is_search_engine
 		return $self->{is_search_engine};
 	}
 
-	if($ENV{'IS_SEARCH_ENGINE'}) {
-		return $ENV{'IS_SEARCH_ENGINE'}
+	# Set IS_SEARCH_ENGINE to 0 or the empty string to force "not a search engine"
+	if(defined(my $override = $ENV{'IS_SEARCH_ENGINE'})) {
+		return $override ? 1 : 0;
 	}
 
 	my $remote = $ENV{'REMOTE_ADDR'};
@@ -3118,23 +3206,21 @@ sub is_search_engine
 		return $self->{is_search_engine} = $is_search;
 	}
 
-	# Untaint $remote before passing to inet_aton: under -T, tainted data
-	# causes a fatal "Insecure dependency" in inet_aton.  The strict IPv4
-	# regex also rejects any non-address garbage that could reach this path.
-	my ($safe_remote) = $remote =~ /^(\d{1,3}(?:\.\d{1,3}){3})$/;
+	# Untaint $remote before it is resolved: under -T, tainted data causes a
+	# fatal "Insecure dependency".  The pattern admits IPv4 and IPv6
+	# addresses; anything else that isn't an address is rejected by
+	# _verified_hostname().
+	my ($safe_remote) = $remote =~ /^([0-9A-Fa-f:.]{2,45})$/;
 	unless(defined $safe_remote) {
 		$self->{is_search_engine} = 0;
 		return 0;
 	}
-	# TODO: DNS lookup, not gethostbyaddr - though that will be slow
-	my $hostname = gethostbyaddr(inet_aton($safe_remote), AF_INET) || $safe_remote;
+	my $hostname = $self->_verified_hostname($safe_remote);
 
 	my @cidr_blocks = ('47.235.0.0/12');	# Alibaba
 
-	# \b word boundaries prevent false positives like "notgoogle.example.com".
-	# /i because DNS hostnames are case-insensitive.
-	if((defined($hostname) && ($hostname =~ /\b(?:google|msnbot|bingbot|amazonbot|GPTBot)\b/i) && ($hostname !~ /^google-proxy/i)) ||
-	   (Net::CIDR::cidrlookup($remote, @cidr_blocks))) {
+	if((defined($hostname) && ($hostname =~ $SEARCH_ENGINE_HOST_RE) && ($hostname !~ /^google-proxy/i)) ||
+	   (($safe_remote =~ /^\d{1,3}(?:\.\d{1,3}){3}$/) && Net::CIDR::cidrlookup($safe_remote, @cidr_blocks))) {
 		if($self->{cache}) {
 			$self->{cache}->set($key, 'search', $CACHE_TTL_SEARCH);
 		}
@@ -3144,6 +3230,43 @@ sub is_search_engine
 
 	$self->{is_search_engine} = 0;
 	return 0;
+}
+
+# Forward-confirmed reverse DNS: look up the name of an IPv4 or IPv6
+# address, then check that the name resolves back to the same address.
+# Anyone who controls an address can set its PTR record to any name, so the
+# name alone proves nothing.
+# Returns the host name, or undef if the address has no name or the name
+# doesn't resolve back to it.
+sub _verified_hostname :Protected {
+	my ($self, $ip) = @_;
+
+	return unless(defined($ip));
+
+	my %numeric = (flags => Socket::AI_NUMERICHOST(), socktype => Socket::SOCK_STREAM());
+	my ($err, @addrs) = Socket::getaddrinfo($ip, undef, \%numeric);
+	return if($err || !@addrs);
+
+	# The canonical spelling, so that e.g. 2001:DB8::1 and 2001:db8:0::1 compare equal
+	my ($cerr, $canonical) = Socket::getnameinfo($addrs[0]->{addr}, Socket::NI_NUMERICHOST(), Socket::NIx_NOSERV());
+	return if($cerr || !defined($canonical));
+
+	my ($nerr, $name) = Socket::getnameinfo($addrs[0]->{addr}, Socket::NI_NAMEREQD(), Socket::NIx_NOSERV());
+	return if($nerr || !defined($name));
+
+	# Untaint, and refuse anything that isn't a plausible host name
+	($name) = $name =~ /^([A-Za-z0-9](?:[A-Za-z0-9.-]{0,252}[A-Za-z0-9])?)$/;
+	return unless(defined($name));
+
+	my ($ferr, @forward) = Socket::getaddrinfo($name, undef, { socktype => Socket::SOCK_STREAM() });
+	return if($ferr);
+
+	foreach my $entry(@forward) {
+		my ($aerr, $address) = Socket::getnameinfo($entry->{addr}, Socket::NI_NUMERICHOST(), Socket::NIx_NOSERV());
+		return $name if((!$aerr) && defined($address) && (lc($address) eq lc($canonical)));
+	}
+	$self->_debug("_verified_hostname: $name doesn't resolve back to $ip");
+	return;
 }
 
 =head2 is_ai
@@ -3839,8 +3962,10 @@ sub AUTOLOAD
 	# Allow the AUTOLOAD feature to be disabled
 	Carp::croak(__PACKAGE__, ": Unknown method $method") if(exists($self->{'auto_load'}) && boolean($self->{'auto_load'})->isFalse());
 
-	# Ensure the method is called on the correct package object or a subclass
-	return unless((ref($self) eq __PACKAGE__) || (UNIVERSAL::isa((caller)[0], __PACKAGE__)));
+	# Ensure the method is called on an object of this class or a subclass.
+	# Test the object, not the caller: a subclass object used from the
+	# caller's own package must still reach param().
+	return unless(Scalar::Util::blessed($self) && $self->isa(__PACKAGE__));
 
 	# Reachable: a symbolic call with a digit-leading name ($info->$m) dispatches
 	# here, and /::(\w+)$/ above still captures that name
@@ -3923,11 +4048,21 @@ selected methods.
   new(class, params) ^=
     let configured == Object::Configure::configure(class, params)
     in  CGIInfo {
-          max_upload_size |-> configured.max_upload_size ?? MAX_UPLOAD_SIZE_DEFAULT,
-          allow           |-> configured.allow ?? null,
-          upload_dir      |-> configured.upload_dir ?? null,
+          max_upload_size      |-> configured.max_upload_size ?? MAX_UPLOAD_SIZE_DEFAULT,
+          allow_dtd            |-> configured.allow_dtd ?? false,
+          dtd_warning_interval |-> configured.dtd_warning_interval ?? DTD_WARNING_INTERVAL_DEFAULT,
+          max_body_size        |-> configured.max_body_size ?? null,
+          max_params           |-> configured.max_params ?? MAX_PARAMS_DEFAULT,
+          max_parts            |-> configured.max_parts ?? MAX_PARTS_DEFAULT,
+          max_part_headers     |-> configured.max_part_headers ?? MAX_PART_HEADERS_DEFAULT,
+          max_nesting_depth    |-> configured.max_nesting_depth ?? MAX_NESTING_DEPTH_DEFAULT,
+          allow                |-> configured.allow ?? null,
+          upload_dir           |-> configured.upload_dir ?? null,
           ...configured
         }
+
+  -- A null max_body_size means the body limit is max_upload_size;
+  -- a negative limit means no limit.
 
   -- Pre-conditions
   pre new(class, params) ^=
@@ -3947,19 +4082,29 @@ selected methods.
 =head2 Specification of param()
 
 Let F be the set of all possible CGI field names, V be the set of all
-possible (sanitised) scalar values, and allow : F -> Regex | undef be the
-current allow-list schema (undef means all fields are permitted).
+possible (sanitised) scalar values, and allow : F -> Rule | undef be the
+current allow-list schema (undef means all fields are permitted), where a
+Rule is a regular expression, a code reference called as
+rule(f, v, info), or a Params::Validate::Strict rule set.
+accepts(r, v) is true when v matches the regular expression r, the code
+reference r returns true, or v passes the rule set r.
 
   param : F? -> V | HashRef | undef
 
   param() =  params()
 
   param(f) =
-    f not in dom(allow) /\ allow /= undef =>  warn; undef
-    f in params()                          =>  params()(f)
-    otherwise                              =>  undef
+    f not in dom(allow) /\ allow /= undef            =>  warn; undef
+    f in raw() /\ ~accepts(allow(f), raw()(f))       =>  status' = 422; undef
+    f in params()                                    =>  params()(f)
+    otherwise                                        =>  undef
+
+where raw() is the request's parameters before the allow rules are applied.
 
 Safety invariant: for all f, param(f) /= undef => f in dom(allow) \/ allow = undef.
+
+The invariant holds even after a rule raises an exception that the caller
+catches: the allow list and re-entrancy state are restored on the way out.
 
 =head2 Specification of is_ai()
 

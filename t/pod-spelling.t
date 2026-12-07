@@ -38,3 +38,5 @@ PSEUDOCODE
 PerplexityBot
 ai
 macOS
+Alibaba
+entrancy
