@@ -22,10 +22,10 @@ jobs:
 
     steps:
       - name: Set up Cygwin
-        uses: egor-tensin/setup-cygwin@master
+        uses: egor-tensin/setup-cygwin@abdc3f6a571b6293e0d32163de0245ab626921a9 # master
         with:
           packages: perl perl-ExtUtils-MakeMaker make gcc-g++ libcrypt-devel libnsl-devel bash
-      - uses: actions/checkout@master
+      - uses: actions/checkout@61b9e3751b92087fd0b06925ba6dd6314e06f089 # master
         with:
           submodules: recursive
       - run: perl -V
