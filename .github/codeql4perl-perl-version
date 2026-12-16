@@ -1,0 +1,6 @@
+# The Perl that .github/workflows/codeql4perl.yml scans with.
+#
+# The first line that is not blank and not a comment is the version.  A value
+# passed to a run - a caller's with:, or the manual run's box - wins over this
+# file.  CGI-Info tests with this Perl, so it scans with it too.
+5.40
