@@ -15,6 +15,11 @@ Revision history for CGI-Info
 	  (e.g. as an administrator), because File::Spec->tmpdir then falls
 	  back to '\'. 
 	  Fixes https://www.cpantesters.org/cpan/report/eceab816-f278-11f1-9633-c7eb8b1676fa
+	- t/40-more.t no longer fails on slow machines.  Its performance test
+	  required 1000 parameters to be parsed within 5 seconds of wall-clock
+	  time; it now checks that parsing time grows linearly with the
+	  number of parameters, whatever the speed of the machine.
+	  Fixes https://www.cpantesters.org/cpan/report/76333d5c-f2c7-11f1-9c5c-bde5bc8cdb55
 
 1.18	Mon Dec  7 02:33:01 PM EST 2026
 	[ Bug Fixes ]

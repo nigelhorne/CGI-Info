@@ -9,6 +9,7 @@ use Test::Mockingbird 0.08 qw(mock mock_scoped);
 use File::Temp qw(tempdir);
 use JSON::MaybeXS qw(encode_json);
 use Test::Returns;
+use Time::HiRes ();
 
 BEGIN { use_ok('CGI::Info') }
 
@@ -568,16 +569,35 @@ subtest 'Performance considerations' => sub {
 	}
 
 	local @ARGV = @large_argv;
-
-	my $start_time = time;
 	my $params = $info->params();
-	my $end_time = time;
 
 	ok($params, 'Large parameter set processed successfully');
 	returns_is($params, { type => 'hashref', 'min' => 1000, 'max' => 1000 }, 'All parameters processed');
 
-	# Should complete reasonably quickly (within 5 seconds)
-	ok($end_time - $start_time < 5, 'Performance acceptable for large parameter set');
+	# Compare against a smaller request rather than against the clock: an
+	# absolute limit fails on slow smokers (CPAN Testers 76333d5c-f2c7-11f1-
+	# 9c5c-bde5bc8cdb55, a Raspberry Pi on armv6l), but parsing should be
+	# linear on any machine.  Four times the parameters should take about
+	# four times as long; quadratic parsing would take sixteen.  Each size
+	# takes the best of several runs to smooth out scheduling noise.
+	my $best = sub {
+		my $count = shift;
+		my $fastest;
+		for (1..5) {
+			CGI::Info->reset();
+			local @ARGV = @large_argv[0..$count - 1];
+			my $i = CGI::Info->new();
+			my $start = Time::HiRes::time();
+			$i->params();
+			my $elapsed = Time::HiRes::time() - $start;
+			$fastest = $elapsed if(!defined($fastest) || ($elapsed < $fastest));
+		}
+		return $fastest;
+	};
+	my $small = $best->(250);
+	my $large = $best->(1000);
+	cmp_ok($large, '<', 10 * $small, 'Parsing time grows linearly with the number of parameters')
+		or diag(sprintf('250 parameters: %.4fs, 1000 parameters: %.4fs', $small, $large));
 };
 
 # Test logger integration

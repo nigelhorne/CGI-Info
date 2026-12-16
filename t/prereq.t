@@ -17,6 +17,6 @@ my @optional = qw(
 );
 
 # Core modules, which this version of Test::Prereq doesn't filter out itself
-my @core = qw(English base constant);
+my @core = qw(English Time::HiRes base constant);
 
 prereq_ok(undef, [@optional, @core]);
