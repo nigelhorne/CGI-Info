@@ -8,6 +8,13 @@ Revision history for CGI-Info
 	  logged as an SQL injection attempt.  A quote is now blocked only
 	  when it is part of SQL syntax, such as admin'--, ' OR '1'='1,
 	  ' OR 1=1 or ' UNION SELECT.
+	- Security: on Windows, a drive root such as C:\ was not excluded from
+	  the temporary areas that upload_dir must be inside, so every
+	  directory on that drive was accepted.  This happened when TEMP, TMP
+	  and TMPDIR were unset and the process could write to the root
+	  (e.g. as an administrator), because File::Spec->tmpdir then falls
+	  back to '\'. 
+	  Fixes https://www.cpantesters.org/cpan/report/eceab816-f278-11f1-9633-c7eb8b1676fa
 
 1.18	Mon Dec  7 02:33:01 PM EST 2026
 	[ Bug Fixes ]

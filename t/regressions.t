@@ -394,6 +394,32 @@ subtest 'clone path validates a new logger' => sub {
 	throws_ok { $info->new(expect => ['a']) } qr/expect has been deprecated/, 'expect refused when cloning';
 };
 
+# CPAN Testers eceab816-f278-11f1-9633-c7eb8b1676fa: on Windows with TEMP and
+# TMP unset, File::Spec->tmpdir falls back to '\' when an administrator can
+# write to it.  That resolved to the drive root 'c:', which slipped past the
+# "the root is never an area" filter, so every directory on C: was accepted.
+subtest 'a Windows drive root is never a temporary area' => sub {
+	CGI::Info->reset();
+	local $ENV{TMPDIR} = 'C:\\';
+	local $ENV{TEMP} = 'c:/';
+	local $ENV{TMP} = 'D:';
+	local $ENV{SYSTEMROOT} = 'C:\\Windows';
+	local $ENV{WINDIR};
+	local $ENV{DOCUMENT_ROOT};
+	local $ENV{C_DOCUMENT_ROOT};
+	delete @ENV{qw(WINDIR DOCUMENT_ROOT C_DOCUMENT_ROOT)};
+	local $^O = 'MSWin32';
+
+	my $info = CGI::Info->new();
+	my @areas = $info->_temp_areas();
+	ok(!(grep { m{\A(?:[a-z]:)?/?\z} } @areas), 'no drive root in the area list')
+		or diag(join(', ', @areas));
+	ok(scalar(grep { $_ eq 'c:/windows/temp' } @areas), '%SYSTEMROOT%\\Temp is still listed');
+	ok(!$info->_in_temp_area('C:\\Windows\\System32'), 'C:\\Windows\\System32 is rejected');
+	ok(!$info->_in_temp_area('D:\\uploads'), 'D:\\uploads is rejected');
+	ok($info->_in_temp_area('C:\\Windows\\Temp\\uploads'), 'a directory in %SYSTEMROOT%\\Temp is accepted');
+};
+
 restore_all();
 
 done_testing();

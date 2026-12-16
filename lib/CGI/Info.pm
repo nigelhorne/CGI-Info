@@ -39,6 +39,10 @@ use 5.026;	# Dependencies (e.g. Params::Validate::Strict) require 5.26
 #	is_tablet() 1, breaking "all tablets are mobile".
 # TODO: _multipart_data() and the command-line path of params() still test
 #	$stdin_data for truth, not definedness, unlike _read_body().
+# TODO: When no temporary directory is writable, File::Spec->tmpdir returns
+#	the current directory, and _temp_areas() then accepts upload_dir
+#	anywhere under it (e.g. the CGI or build directory).  Drop that
+#	fallback, or refuse an area that is the current directory.
 # Tests:
 # TODO: Raise condition coverage (73.5% at 1.18) to 80% or more, mainly with
 #	table-driven tests for each WAF pattern in params() and is_robot().
@@ -2735,8 +2739,12 @@ sub _temp_areas :Protected {
 	my $windows = ($^O eq 'MSWin32');
 	my %seen;
 	# The filesystem root is never a temporary area: accepting it would defeat
-	# the point of the check.
-	return grep { defined($_) && (length($_) > 1) && !$seen{$_}++ }
+	# the point of the check.  On Windows that includes a drive root, which
+	# _tidy_path turns into 'c:'.  It does turn up: with TEMP and TMP unset,
+	# File::Spec->tmpdir falls back to '\', which an administrator can write
+	# to, and every directory on the drive would then be accepted.
+	my $root = $windows ? qr{\A(?:[a-z]:)?/?\z} : qr{\A/?\z};
+	return grep { defined($_) && ($_ !~ $root) && !$seen{$_}++ }
 		map { ($self->_tidy_path($windows ? lc($_) : $_, $windows), $self->_temp_path($_)) }
 		grep { defined($_) && length($_) } @areas;
 }
