@@ -1,5 +1,14 @@
 Revision history for CGI-Info
 
+1.19
+	[ Bug Fixes ]
+	- Security: the SQL injection check in params() blocked any value
+	  containing a single quote or '#', so ordinary text such as "I'm"
+	  or "I've" in a mailto message was refused with status 403 and
+	  logged as an SQL injection attempt.  A quote is now blocked only
+	  when it is part of SQL syntax, such as admin'--, ' OR '1'='1,
+	  ' OR 1=1 or ' UNION SELECT.
+
 1.18	Mon Dec  7 02:33:01 PM EST 2026
 	[ Bug Fixes ]
 	- A PATCH request now gets HTTP status 405 (Method Not Allowed), as

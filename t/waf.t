@@ -405,6 +405,26 @@ subtest 'WAF: HTML comment injection stripped' => sub {
 	}
 };
 
+subtest 'WAF: false positive — message with apostrophes passes' => sub {
+	# Regression: a mailto message containing "I'm", "I've" and "you're"
+	# was blocked with 403 because a bare apostrophe matched the quote check.
+	my $message = "I'm 26. I've not played regularly for 3 years. "
+		. "I'd love to get back up to standard. Please let me know if you're interested.";
+	$message =~ s/'/%27/g;
+	$message =~ s/ /+/g;
+	local %ENV = (
+		GATEWAY_INTERFACE => 'CGI/1.1',
+		REQUEST_METHOD    => 'GET',
+		REMOTE_ADDR       => '84.71.128.236',
+		QUERY_STRING      => "message=$message",
+	);
+	$info = new_ok('CGI::Info');
+	my $params = $info->params();
+	ok(defined $params, 'message with apostrophes not blocked');
+	is($info->status(), 200, 'status 200 for message with apostrophes');
+	like($params->{message}, qr/I(?:'|&#39;)m 26/, 'apostrophes kept in message');
+};
+
 subtest 'WAF: clean request after attack does not persist 403 status' => sub {
 	# First request: attack
 	local %ENV = (

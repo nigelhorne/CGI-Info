@@ -1665,9 +1665,15 @@ sub params {
 		return;
 	} else {
 		$self->{status} = 501;
-		$self->_warn({
-			warning => 'Use POST, GET or HEAD, not ' . $ENV{REQUEST_METHOD}
-		});
+		if($ENV{'REMOTE_ADDR'}) {
+			$self->_warn({
+				warning => "$ENV{REMOTE_ADDR}: Use POST, GET or HEAD, not $ENV{REQUEST_METHOD}"
+			});
+		} else {
+			$self->_warn({
+				warning => 'Use POST, GET or HEAD, not ' . $ENV{REQUEST_METHOD}
+			});
+		}
 	}
 
 	if($self->_over_limit(scalar(@pairs), $self->{max_params})) {
@@ -1798,7 +1804,6 @@ sub params {
 			# convert_XSS don't cause injection patterns to be missed
 
 			my $has_quote  = index($orig_value, "'")    >= 0 || index($orig_value, '%27') >= 0;
-			my $has_hash   = index($orig_value, '#')    >= 0 || index($orig_value, '%23') >= 0;
 			my $has_equals = index($orig_value, '=')    >= 0 || index($orig_value, '%3D') >= 0;
 			my $has_semi   = index($orig_value, ';')    >= 0 || index($orig_value, '%3B') >= 0;
 			my $has_dash   = index($orig_value, '--')   >= 0;
@@ -1806,16 +1811,20 @@ sub params {
 			# All WAF patterns run on $orig_value (pre-XSS-sanitisation)
 			# convert_XSS encodes ', =, < etc. as HTML entities, which would hide
 			# injection patterns from the WAF if we checked $value instead.
-			if($has_quote || $has_hash || ($has_equals && $has_dash)) {
-				if(($orig_value =~ /(?:%27|'|%23|#)/i) ||
-				   (($has_equals && ($has_quote || $has_semi || $has_dash)) &&
-				   $orig_value =~ /(?:%3D|=)[^-]*+(?:%27|'|--|%3B|;)/i) ||
-				   ($has_quote &&
+			if($has_quote || ($has_equals && $has_dash)) {
+				# A bare apostrophe or '#' is ordinary text (e.g. "I'm", "I've"),
+				# so require SQL syntax next to the quote: a comment terminator
+				# (admin'--), a quoted tautology (admin' OR '1'='1), or a quoted
+				# boolean/UNION keyword ('or 1=1, ' UNION SELECT).
+				if(($has_quote &&
+				   ($orig_value =~ /(?:%27|')\s*--/i ||
+				   $orig_value =~ /(?:%27|')\s*(?:OR|AND)\s+(?:\d+\s*=\s*\d+|(?:%27|')[^']*(?:%27|')\s*=\s*(?:%27|'))/i ||
 				   # Detect 'or'-style injection: word + quote + url-encoded or literal 'or' + SQL keyword.
 				   # (?:%6F|o|%4F) = 'o', (?:%72|r|%52) = 'r', both case-folded via /i.
-				    $orig_value =~ /\w*(?:%27|')(?:%6F|o|%4F)(?:%72|r|%52)\s*(?:OR|AND|UNION|SELECT|--)/ix) ||
-				    ($has_quote &&
-				    $orig_value =~ /(?:%27|')union/ix)) {
+				    $orig_value =~ /\w*(?:%27|')\s*(?:%6F|o|%4F)(?:%72|r|%52)\s*(?:(?:OR|AND|UNION|SELECT)\b|--)/ix ||
+				    $orig_value =~ /(?:%27|')\s*union\b/i)) ||
+				   (($has_equals && ($has_quote || $has_semi || $has_dash)) &&
+				   $orig_value =~ /(?:%3D|=)[^-]*+(?:%27|'|--|%3B|;)/i)) {
 					$self->status(403);
 					if($ENV{'REMOTE_ADDR'}) {
 						$self->_warn($ENV{'REMOTE_ADDR'} . ": SQL injection attempt blocked for '$key=$orig_value'");
