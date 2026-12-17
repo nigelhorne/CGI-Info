@@ -20,6 +20,9 @@ Revision history for CGI-Info
 	  time; it now checks that parsing time grows linearly with the
 	  number of parameters, whatever the speed of the machine.
 	  Fixes https://www.cpantesters.org/cpan/report/76333d5c-f2c7-11f1-9c5c-bde5bc8cdb55
+	- The documented input specification of params() lists the names that
+	  limits accepts, and gives -1 (no limit) rather than 0 as the minimum
+	  of each limit, as new() already did.
 
 1.18	Mon Dec  7 02:33:01 PM EST 2026
 	[ Bug Fixes ]

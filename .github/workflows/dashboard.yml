@@ -68,7 +68,7 @@ jobs:
         run: |
           cpanm --skip-satisfied --notest --installdeps --verbose .
           cpanm -iqn --skip-satisfied \
-              IPC::System::Simple Readonly Test::Returns IPC::Run3 \
+              Test::Returns \
               Test::Most \
               Test::Mockingbird \
               'Devel::Cover@1.51' \

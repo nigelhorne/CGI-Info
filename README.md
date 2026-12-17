@@ -710,12 +710,22 @@ dangerous_param => sub {
   allow => { type => 'hashref', optional => 1 },      # name => regex | coderef | undef
   upload_dir => { type => 'string', optional => 1 },  # must be inside a temporary area
   logger => { type => 'object|string|coderef|arrayref', optional => 1 },
-  limits => { type => 'hashref', optional => 1 },
-  max_body_size => { type => 'integer', min => 0, optional => 1 },
-  max_params => { type => 'integer', min => 0, optional => 1 },
-  max_parts => { type => 'integer', min => 0, optional => 1 },
-  max_part_headers => { type => 'integer', min => 0, optional => 1 },
-  max_nesting_depth => { type => 'integer', min => 0, optional => 1 },
+  limits => { # only these names are accepted; a negative limit means unlimited
+    type => 'hashref',
+    optional => 1,
+    schema => {
+      max_body_size => { type => 'integer', min => -1, optional => 1 },
+      max_params => { type => 'integer', min => -1, optional => 1 },
+      max_parts => { type => 'integer', min => -1, optional => 1 },
+      max_part_headers => { type => 'integer', min => -1, optional => 1 },
+      max_nesting_depth => { type => 'integer', min => -1, optional => 1 },
+    }
+  },
+  max_body_size => { type => 'integer', min => -1, optional => 1 },
+  max_params => { type => 'integer', min => -1, optional => 1 },
+  max_parts => { type => 'integer', min => -1, optional => 1 },
+  max_part_headers => { type => 'integer', min => -1, optional => 1 },
+  max_nesting_depth => { type => 'integer', min => -1, optional => 1 },
 }
 ```
 
