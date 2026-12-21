@@ -67,6 +67,10 @@ permissions:
   # upload-sarif needs this to open alerts, not just attach a file.
   security-events: write
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   BASELINE: source/.github/codeql4perl-baseline.sarif
 
